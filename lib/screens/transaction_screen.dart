@@ -1,3 +1,5 @@
+import '../api/api_client.dart';
+import '../data/app_sync.dart';
 import 'package:flutter/material.dart';
 
 import '../data/session.dart';
@@ -106,8 +108,8 @@ class _TransactionScreenState extends State<TransactionScreen> {
     await Future<void>.delayed(const Duration(milliseconds: 300));
     if (!mounted) return;
 
-    TransactionRepository.instance.add(
-      _email,
+    try {
+    await AppSync.addTransaction(
       Transaction(
         id: DateTime.now().microsecondsSinceEpoch.toString(),
         name: _name.text.trim(),
@@ -119,6 +121,14 @@ class _TransactionScreenState extends State<TransactionScreen> {
         isPersonal: Session.role == FamilyRole.anak,
       ),
     );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.message)));
+      return;
+    }
+    if (!mounted) return;
 
     _name.clear();
     _price.clear();

@@ -85,6 +85,16 @@ class TransactionRepository extends ChangeNotifier {
     return [for (final entry in entries) entry.value];
   }
 
+  void clear() {
+    _byEmail.clear();
+    notifyListeners();
+  }
+
+  void replace(String email, List<Transaction> items) {
+    _byEmail[email] = [...items];
+    notifyListeners();
+  }
+
   void add(String email, Transaction transaction) {
     _byEmail.putIfAbsent(email, () => []).add(transaction);
     notifyListeners();

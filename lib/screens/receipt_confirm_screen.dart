@@ -1,3 +1,5 @@
+import '../api/api_client.dart';
+import '../data/app_sync.dart';
 import 'package:flutter/material.dart';
 
 import '../data/session.dart';
@@ -41,19 +43,20 @@ class _ReceiptConfirmScreenState extends State<ReceiptConfirmScreen> {
   bool _saved = false;
 
   int get _total => receiptTotal(_items);
+  late final int _initialTotal = _total;
 
   /// Dijalankan sekali saja: tekan dua kali cepat tetap hanya satu transaksi (TRX_016).
-  void _save() {
+  Future<void> _save() async {
     if (_saved) return;
     _saved = true;
+    final total = _initialTotal;
 
-    final email = Session.spaceId;
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     var index = 0;
-    for (final item in _items) {
-      TransactionRepository.instance.add(
-        email,
+    try {
+    for (final item in [..._items]) {
+      await AppSync.addTransaction(
         Transaction(
           id: '${now.microsecondsSinceEpoch}-${index++}',
           name: item.name,
@@ -65,8 +68,18 @@ class _ReceiptConfirmScreenState extends State<ReceiptConfirmScreen> {
           isPersonal: Session.role == FamilyRole.anak,
         ),
       );
+      // Item yang sudah tersimpan tidak dikirim ulang jika dicoba lagi.
+      _items.remove(item);
     }
-    Navigator.of(context).pop(ConfirmResult.saved(_total));
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _saved = false);
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.message)));
+      return;
+    }
+    if (!mounted) return;
+    Navigator.of(context).pop(ConfirmResult.saved(total));
   }
 
   Future<void> _edit(int index) async {

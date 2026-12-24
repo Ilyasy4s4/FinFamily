@@ -1,3 +1,5 @@
+import '../api/api_client.dart';
+import '../data/app_sync.dart';
 import 'package:flutter/material.dart';
 
 import '../data/session.dart';
@@ -826,8 +828,16 @@ class _PlanDetail extends StatelessWidget {
                             ),
                             IconButton(
                               tooltip: 'Hapus setoran',
-                              onPressed: () => PlanRepository.instance
-                                  .removeDeposit(Session.spaceId, plan.id, d.id),
+                              onPressed: () async {
+                                final messenger = ScaffoldMessenger.of(context);
+                                try {
+                                  await AppSync.removeDeposit(plan.id, d.id);
+                                } on ApiException catch (e) {
+                                  messenger.showSnackBar(
+                                    SnackBar(content: Text(e.message)),
+                                  );
+                                }
+                              },
                               icon: const Icon(
                                 Icons.delete_outline,
                                 size: 20,
@@ -897,13 +907,17 @@ class _DepositSheetState extends State<_DepositSheet> {
     return null;
   }
 
-  void _save() {
+  bool _sending = false;
+
+  Future<void> _save() async {
+    if (_sending) return;
     FocusManager.instance.primaryFocus?.unfocus();
     if (!(_formKey.currentState?.validate() ?? false)) return;
     final amount = parseRupiah(_amount.text);
     if (amount == null || amount <= 0) return;
-    PlanRepository.instance.addDeposit(
-      Session.spaceId,
+    _sending = true; // cegah setoran ganda
+    try {
+    await AppSync.addDeposit(
       widget.plan.id,
       PlanDeposit(
         id: DateTime.now().microsecondsSinceEpoch.toString(),
@@ -912,6 +926,14 @@ class _DepositSheetState extends State<_DepositSheet> {
         note: _note.text.trim(),
       ),
     );
+    } on ApiException catch (e) {
+      _sending = false;
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.message)));
+      return;
+    }
+    if (!mounted) return;
     Navigator.of(context).pop(true);
   }
 

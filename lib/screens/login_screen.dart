@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../api/api_client.dart';
 import '../data/auth_repository.dart';
 import '../theme/app_colors.dart';
 import '../utils/validators.dart';
@@ -44,10 +45,21 @@ class _LoginScreenState extends State<LoginScreen> {
     await Future<void>.delayed(const Duration(milliseconds: 600));
     if (!mounted) return;
 
-    final user = AuthRepository.instance.login(
-      _emailController.text,
-      _passwordController.text,
-    );
+    final AppUser? user;
+    try {
+      user = await AuthRepository.instance.login(
+        _emailController.text,
+        _passwordController.text,
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+        _loginError = e.message;
+      });
+      return;
+    }
+    if (!mounted) return;
     if (user == null) {
       setState(() {
         _isLoading = false;
@@ -57,11 +69,12 @@ class _LoginScreenState extends State<LoginScreen> {
     }
 
     setState(() => _isLoading = false);
+    final setupDone = user.setupDone;
     // Akun baru -> Pengaturan Awal, akun lama -> Beranda (test case LG_002).
     Navigator.of(context).pushReplacement(
       MaterialPageRoute<void>(
         builder: (_) =>
-            user.setupDone ? const MainShell() : const SetupScreen(),
+            setupDone ? const MainShell() : const SetupScreen(),
       ),
     );
   }

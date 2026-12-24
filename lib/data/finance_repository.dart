@@ -38,6 +38,11 @@ class FinanceRepository extends ChangeNotifier {
     notifyListeners();
   }
 
+  void clear() {
+    _byEmail.clear();
+    notifyListeners();
+  }
+
   void save({
     required String email,
     required FinanceSetup setup,

@@ -71,6 +71,11 @@ class PlanRepository extends ChangeNotifier {
     notifyListeners();
   }
 
+  void clear() {
+    _byEmail.clear();
+    notifyListeners();
+  }
+
   /// Urut berdasarkan tenggat terdekat.
   List<Plan> all(String email) {
     final list = [...?_byEmail[email]];
@@ -83,6 +88,11 @@ class PlanRepository extends ChangeNotifier {
       if (p.id == id) return p;
     }
     return null;
+  }
+
+  void replace(String email, List<Plan> plans) {
+    _byEmail[email] = [...plans];
+    notifyListeners();
   }
 
   void add(String email, Plan plan) {

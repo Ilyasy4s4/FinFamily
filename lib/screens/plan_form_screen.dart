@@ -1,3 +1,5 @@
+import '../api/api_client.dart';
+import '../data/app_sync.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -143,8 +145,8 @@ class _PlanFormScreenState extends State<PlanFormScreen> {
     await Future<void>.delayed(const Duration(milliseconds: 300));
     if (!mounted) return;
 
-    PlanRepository.instance.add(
-      _email,
+    try {
+    await AppSync.addPlan(
       Plan(
         id: DateTime.now().microsecondsSinceEpoch.toString(),
         goal: _goal,
@@ -154,6 +156,14 @@ class _PlanFormScreenState extends State<PlanFormScreen> {
         startDate: DateTime.now(),
       ),
     );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.message)));
+      return;
+    }
+    if (!mounted) return;
     Navigator.of(context).pop(true);
   }
 

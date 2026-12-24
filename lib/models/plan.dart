@@ -36,6 +36,19 @@ class PlanDeposit {
   final int amount;
   final DateTime date;
   final String note;
+
+  factory PlanDeposit.fromJson(Map<String, dynamic> json) {
+    final rawDate = json['date'];
+    final date = rawDate is String
+        ? (DateTime.tryParse(rawDate)?.toLocal() ?? DateTime.now())
+        : DateTime.now();
+    return PlanDeposit(
+      id: (json['id'] ?? '').toString(),
+      amount: (json['amount'] as num?)?.round() ?? 0,
+      date: DateTime(date.year, date.month, date.day),
+      note: (json['note'] ?? '').toString(),
+    );
+  }
 }
 
 /// Rencana keuangan jangka panjang.
@@ -113,6 +126,41 @@ class Plan {
     return progress >= ideal * 0.9
         ? PlanStatus.onTrack
         : PlanStatus.butuhAkselerasi;
+  }
+
+  factory Plan.fromJson(Map<String, dynamic> json) {
+    final rawStart = json['startDate'];
+    final start = rawStart is String
+        ? (DateTime.tryParse(rawStart)?.toLocal() ?? DateTime.now())
+        : DateTime.now();
+    final goal = switch (json['goal']) {
+      'pendidikan' => PlanGoal.pendidikan,
+      'rumah' => PlanGoal.rumah,
+      'pensiun' => PlanGoal.pensiun,
+      'darurat' => PlanGoal.darurat,
+      'liburan' => PlanGoal.liburan,
+      _ => PlanGoal.lainnya,
+    };
+    final deposits = <PlanDeposit>[];
+    final rawDeposits = json['deposits'];
+    if (rawDeposits is List) {
+      for (final raw in rawDeposits) {
+        if (raw is Map<String, dynamic>) {
+          deposits.add(PlanDeposit.fromJson(raw));
+        } else if (raw is Map) {
+          deposits.add(PlanDeposit.fromJson(Map<String, dynamic>.from(raw)));
+        }
+      }
+    }
+    return Plan(
+      id: (json['id'] ?? '').toString(),
+      goal: goal,
+      name: (json['name'] ?? '').toString(),
+      targetAmount: (json['targetAmount'] as num?)?.round() ?? 0,
+      years: (json['years'] as num?)?.round() ?? 1,
+      startDate: DateTime(start.year, start.month, start.day),
+      deposits: deposits,
+    );
   }
 }
 

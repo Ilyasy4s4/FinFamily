@@ -31,4 +31,26 @@ class IncomeEntry {
   final DateTime date;
   final String note;
   final int spendingAllocation;
+
+  factory IncomeEntry.fromJson(Map<String, dynamic> json) {
+    final source = switch (json['source']) {
+      'gaji' => IncomeSource.gaji,
+      'bonus' => IncomeSource.bonus,
+      'beasiswa' => IncomeSource.beasiswa,
+      'lainnya' => IncomeSource.lainnya,
+      _ => IncomeSource.freelance,
+    };
+    final rawDate = json['date'];
+    final date = rawDate is String
+        ? (DateTime.tryParse(rawDate)?.toLocal() ?? DateTime.now())
+        : DateTime.now();
+    return IncomeEntry(
+      id: (json['id'] ?? '').toString(),
+      amount: (json['amount'] as num?)?.round() ?? 0,
+      source: source,
+      date: DateTime(date.year, date.month, date.day),
+      note: (json['note'] ?? '').toString(),
+      spendingAllocation: (json['spendingAllocation'] as num?)?.round() ?? 0,
+    );
+  }
 }

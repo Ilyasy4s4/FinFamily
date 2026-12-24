@@ -91,4 +91,33 @@ class FinanceSetup {
   /// Data layak dikirim ke model (aturan yang sama dengan notebook).
   bool get validForModel =>
       gaji > 0 && sisa >= 0 && anggota >= 1 && anakSekolah < anggota;
+
+  /// Membaca `FinanceSetupView` dari backend.
+  factory FinanceSetup.fromJson(Map<String, dynamic> json) {
+    return FinanceSetup(
+      gaji: (json['gaji'] as num?)?.round() ?? 0,
+      kebutuhan: (json['kebutuhan'] as num?)?.round() ?? 0,
+      cicilan: (json['cicilan'] as num?)?.round() ?? 0,
+      tabungan: (json['tabungan'] as num?)?.round() ?? 0,
+      tagihanLain: (json['tagihanLain'] as num?)?.round() ?? 0,
+      housing: switch (json['housing']) {
+        'sewa' => HousingStatus.sewa,
+        'menumpang' => HousingStatus.menumpang,
+        _ => HousingStatus.milikSendiri,
+      },
+      anggota: ((json['anggota'] as num?)?.round() ?? 1).clamp(1, 8),
+      anakSekolah: (json['anakSekolah'] as num?)?.round() ?? 0,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'gaji': gaji,
+    'kebutuhan': kebutuhan,
+    'cicilan': cicilan,
+    'tabungan': tabungan,
+    'tagihanLain': tagihanLain,
+    'housing': housing.name,
+    'anggota': anggota,
+    'anakSekolah': anakSekolah,
+  };
 }

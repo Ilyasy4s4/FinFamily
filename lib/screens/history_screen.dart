@@ -1,3 +1,5 @@
+import '../api/api_client.dart';
+import '../data/app_sync.dart';
 import 'package:flutter/material.dart';
 
 import '../data/family_repository.dart';
@@ -63,7 +65,15 @@ class _HistoryScreenState extends State<HistoryScreen> {
       ),
     );
     if (ok != true || !context.mounted) return;
-    TransactionRepository.instance.remove(email, item.id);
+    try {
+      await AppSync.removeTransaction(item.id);
+    } on ApiException catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.message)));
+      return;
+    }
+    if (!context.mounted) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(const SnackBar(content: Text('Transaksi dihapus.')));

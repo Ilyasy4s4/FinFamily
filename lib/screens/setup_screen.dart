@@ -1,3 +1,5 @@
+import '../api/api_client.dart';
+import '../data/app_sync.dart';
 import 'package:flutter/material.dart';
 
 import '../data/auth_repository.dart';
@@ -210,11 +212,16 @@ class _SetupScreenState extends State<SetupScreen> {
     if (!mounted) return;
 
     final user = AuthRepository.instance.currentUser;
-    FinanceRepository.instance.save(
-      email: Session.spaceId,
-      setup: setup,
-      sekunderPercent: setup.sisa > 0 ? _sekunderPercent : 0,
-    );
+    try {
+      await AppSync.saveFinance(setup, setup.sisa > 0 ? _sekunderPercent : 0);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _isSaving = false);
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.message)));
+      return;
+    }
+    if (!mounted) return;
     user?.setupDone = true;
 
     ScaffoldMessenger.of(context)

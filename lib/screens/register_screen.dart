@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../api/api_client.dart';
 import '../data/auth_repository.dart';
 import '../theme/app_colors.dart';
 import '../utils/validators.dart';
@@ -55,14 +56,29 @@ class _RegisterScreenState extends State<RegisterScreen> {
       return;
     }
 
-    repo.register(
-      name: _nameController.text,
-      email: email,
-      password: _passwordController.text,
-    );
+    try {
+      await repo.register(
+        name: _nameController.text,
+        email: email,
+        password: _passwordController.text,
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+        _emailTaken = e.statusCode == 409;
+      });
+      _formKey.currentState?.validate();
+      if (!_emailTaken) _showError(e.message);
+      return;
+    }
+    if (!mounted) return;
     setState(() => _isLoading = false);
     Navigator.of(context).pop(email.toLowerCase());
   }
+
+  void _showError(String message) => ScaffoldMessenger.of(context)
+      .showSnackBar(SnackBar(content: Text(message)));
 
   @override
   Widget build(BuildContext context) {

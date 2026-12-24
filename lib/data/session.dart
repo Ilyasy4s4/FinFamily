@@ -6,7 +6,19 @@ import 'family_repository.dart';
 abstract final class Session {
   static String get email => AuthRepository.instance.currentUser?.email ?? '';
 
-  static String get spaceId => FamilyRepository.instance.spaceOf(email);
+  static String get spaceId {
+    final user = AuthRepository.instance.currentUser;
+    if (user != null && user.spaceId.isNotEmpty) return user.spaceId;
+    return FamilyRepository.instance.spaceOf(email);
+  }
 
-  static FamilyRole get role => FamilyRepository.instance.roleOf(email);
+  static FamilyRole get role {
+    final roleName = AuthRepository.instance.currentUser?.role;
+    if (roleName != null) {
+      for (final value in FamilyRole.values) {
+        if (value.name == roleName) return value;
+      }
+    }
+    return FamilyRepository.instance.roleOf(email);
+  }
 }
