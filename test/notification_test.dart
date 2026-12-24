@@ -21,6 +21,7 @@ const _setup = FinanceSetup(
   cicilan: 1500000,
   tabungan: 1000000,
 );
+const _planStartDate = DateTime(2026, 1, 1);
 
 void main() {
   setUp(() => NotificationRepository.instance.reset());
@@ -59,6 +60,7 @@ void main() {
       name: 'Rumah Pertama',
       targetAmount: 300000000,
       years: 15,
+      startDate: _planStartDate,
     );
 
     final items = _service.build(
@@ -113,7 +115,7 @@ void main() {
     FinanceRepository.instance.reset();
     TransactionRepository.instance.reset();
     PlanRepository.instance.reset();
-    AuthRepository.instance.login('ilyas@example.com', 'Keluarga123');
+    AuthRepository.instance.login('ilyas@gmail.com', 'Keluarga123');
 
     await tester.pumpWidget(const MaterialApp(home: NotificationScreen()));
     await tester.pumpAndSettle();

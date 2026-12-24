@@ -5,6 +5,7 @@ import '../theme/app_colors.dart';
 import '../utils/validators.dart';
 import '../widgets/app_background.dart';
 import '../widgets/app_text_field.dart';
+import '../widgets/google_sign_in_button.dart';
 import '../widgets/gradient_button.dart';
 import '../widgets/info_card.dart';
 
@@ -201,6 +202,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         isLoading: _isLoading,
                         onPressed: _handleRegister,
                       ),
+                      const SizedBox(height: 18),
+                      const OrDivider(),
+                      const SizedBox(height: 18),
+                      const GoogleSignInButton(label: 'Daftar dengan Google'),
                       const SizedBox(height: 20),
                       Wrap(
                         alignment: WrapAlignment.center,

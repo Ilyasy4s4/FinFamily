@@ -17,6 +17,7 @@ Plan _plan(int target, int years) => Plan(
       name: 'Uji',
       targetAmount: target,
       years: years,
+      startDate: DateTime(2026, 1, 1),
     );
 
 /// Akun dengan sisa uang bulanan Rp1.500.000 dan belum punya rencana.
@@ -97,7 +98,7 @@ void main() {
 
   group('Layar Plan', () {
     testWidgets('akun Ilyas melihat rencana contoh yang belum cukup', (tester) async {
-      AuthRepository.instance.login('ilyas@example.com', 'Keluarga123');
+      AuthRepository.instance.login('ilyas@gmail.com', 'Keluarga123');
       await _openPlan(tester);
 
       expect(find.text('Tambah Rencana'), findsOneWidget);

@@ -11,6 +11,7 @@ import '../data/transaction_repository.dart';
 import '../models/plan.dart';
 import '../models/usage_status.dart';
 import '../services/budget_service.dart';
+import '../services/google_auth_service.dart';
 import '../services/financial_classifier.dart';
 import '../services/notification_service.dart';
 import '../theme/app_colors.dart';
@@ -41,6 +42,7 @@ class HomeScreen extends StatelessWidget {
 
   void _logout(BuildContext context) {
     AuthRepository.instance.logout();
+    GoogleAuthService.instance.signOut();
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute<void>(builder: (_) => const LoginScreen()),
       (route) => false,

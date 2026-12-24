@@ -21,6 +21,7 @@ abstract final class AppColors {
   static const softFill = Color(0xFFFFE9D2); // kotak info
   static const dangerSoft = Color(0xFFFDE2E2); // banner error
   static const dangerDeep = Color(0xFF9B1C1C); // teks error
+  static const errorBanner = Color(0xFFF94A38); // banner error merah muda
 
   static const buttonGradient = LinearGradient(
     begin: Alignment.centerLeft,

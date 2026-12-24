@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../data/auth_repository.dart';
+import '../services/google_auth_service.dart';
 import '../theme/app_colors.dart';
 import '../widgets/app_background.dart';
 import 'login_screen.dart';
@@ -19,6 +20,7 @@ class PlaceholderScreen extends StatelessWidget {
 
   void _logout(BuildContext context) {
     AuthRepository.instance.logout();
+    GoogleAuthService.instance.signOut();
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute<void>(builder: (_) => const LoginScreen()),
       (route) => false,

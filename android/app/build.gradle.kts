@@ -5,9 +5,11 @@ plugins {
 }
 
 android {
-    namespace = "com.example.finfamily"
+    namespace = "com.example.Finfamily"
     compileSdk = flutter.compileSdkVersion
-    ndkVersion = flutter.ndkVersion
+    // NDK bawaan Flutter (28.2.13676358) tidak terpasang di mesin ini;
+    // pakai NDK yang tersedia di Android SDK.
+    ndkVersion = "30.0.16248370"
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -16,7 +18,7 @@ android {
 
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.example.finfamily"
+        applicationId = "com.example.Finfamily"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion

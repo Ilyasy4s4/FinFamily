@@ -4,13 +4,19 @@ class AppUser {
   AppUser({
     required this.name,
     required this.email,
-    required this.password,
+    this.password,
+    this.isGoogle = false,
     this.setupDone = false,
   });
 
   final String name;
   final String email;
-  final String password;
+
+  /// null untuk akun yang dibuat lewat Google (tidak punya password).
+  final String? password;
+
+  /// true = akun dibuat lewat Google Sign-In.
+  final bool isGoogle;
 
   /// false = akun baru (diarahkan ke Pengaturan Awal), true = akun lama (ke Beranda).
   bool setupDone;
@@ -84,15 +90,36 @@ class AuthRepository {
   }
 
   /// Mengembalikan akun jika cocok, atau null jika email/password salah.
+  /// Akun tanpa password (akun Google) selalu ditolak di sini.
   AppUser? login(String email, String password) {
     final key = _normalize(email);
     for (final user in _users) {
-      if (user.email == key && user.password == password) {
+      if (user.email == key &&
+          user.password != null &&
+          user.password == password) {
         currentUser = user;
         return user;
       }
     }
     return null;
+  }
+
+  /// Masuk lewat Google. Akun dengan email yang sama (termasuk akun password)
+  /// ditolak agar tidak tercampur. Email baru membuat akun tanpa password.
+  ///
+  /// Mengembalikan akun jika berhasil, atau null jika email sudah terdaftar.
+  AppUser? signInWithGoogle({required String name, required String email}) {
+    final key = _normalize(email);
+    if (emailExists(key)) return null;
+
+    final user = AppUser(
+      name: name.trim().isEmpty ? key : name.trim(),
+      email: key,
+      isGoogle: true,
+    );
+    _users.add(user);
+    currentUser = user;
+    return user;
   }
 
   void logout() => currentUser = null;

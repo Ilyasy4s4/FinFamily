@@ -60,6 +60,7 @@ class _AppTextFieldState extends State<AppTextField> {
   @override
   Widget build(BuildContext context) {
     final hasPrefix = widget.prefix != null;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -98,7 +99,7 @@ class _AppTextFieldState extends State<AppTextField> {
             filled: true,
             fillColor: Colors.white,
             isDense: true,
-            contentPadding: EdgeInsets.fromLTRB(hasPrefix ? 0 : 20, 15, 20, 15),
+            contentPadding: EdgeInsets.fromLTRB(hasPrefix ? 0 : 20, 16, 20, 16),
             prefixIcon: hasPrefix
                 ? Padding(
                     padding: const EdgeInsets.only(left: 20, right: 10),
@@ -117,28 +118,28 @@ class _AppTextFieldState extends State<AppTextField> {
               minHeight: 0,
             ),
             suffixIcon: widget.obscure
-                ? IconButton(
-                    onPressed: () => setState(() => _hidden = !_hidden),
-                    tooltip:
-                        _hidden ? 'Tampilkan password' : 'Sembunyikan password',
-                    icon: Icon(
-                      _hidden
-                          ? Icons.visibility_outlined
-                          : Icons.visibility_off_outlined,
-                      size: 20,
-                      color: AppColors.muted,
+                ? Container(
+                    margin: const EdgeInsets.only(right: 12),
+                    child: IconButton(
+                      onPressed: () => setState(() => _hidden = !_hidden),
+                      tooltip: _hidden ? 'Tampilkan password' : 'Sembunyikan password',
+                      icon: Icon(
+                        _hidden ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                        size: 22,
+                        color: AppColors.muted,
+                      ),
                     ),
                   )
                 : null,
             enabledBorder: _border(AppColors.fieldBorder, 1.4),
             focusedBorder: _border(AppColors.primary, 1.8),
-            errorBorder: _border(AppColors.dangerDeep, 1.6),
-            focusedErrorBorder: _border(AppColors.dangerDeep, 1.8),
+            errorBorder: _border(AppColors.errorBanner, 1.6),
+            focusedErrorBorder: _border(AppColors.errorBanner, 1.8),
             errorStyle: const TextStyle(
               fontSize: 12,
               height: 1.5,
               fontWeight: FontWeight.w500,
-              color: AppColors.dangerDeep,
+              color: AppColors.errorBanner,
             ),
           ),
         ),

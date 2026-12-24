@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../data/auth_repository.dart';
 import '../data/family_repository.dart';
 import '../data/session.dart';
+import '../services/google_auth_service.dart';
 import '../data/transaction_repository.dart';
 import '../models/transaction.dart';
 import '../models/usage_status.dart';
@@ -31,6 +32,7 @@ class ChildHomeScreen extends StatelessWidget {
 
   void _logout(BuildContext context) {
     AuthRepository.instance.logout();
+    GoogleAuthService.instance.signOut();
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute<void>(builder: (_) => const LoginScreen()),
       (route) => false,

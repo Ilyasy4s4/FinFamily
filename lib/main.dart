@@ -18,6 +18,7 @@ class FinFamilyApp extends StatelessWidget {
       theme: ThemeData(
         useMaterial3: true,
         fontFamily: 'PlusJakartaSans',
+
         scaffoldBackgroundColor: AppColors.background,
         colorScheme: ColorScheme.fromSeed(seedColor: AppColors.primary)
             .copyWith(

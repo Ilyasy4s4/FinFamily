@@ -13,15 +13,15 @@ class ErrorBanner extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
       decoration: BoxDecoration(
-        color: AppColors.dangerSoft,
+        color: AppColors.errorBanner.withValues(alpha: 0.15),
         borderRadius: BorderRadius.circular(18),
       ),
       child: Row(
         children: [
           const Icon(
-            Icons.error_outline_rounded,
+            Icons.error,
             size: 22,
-            color: AppColors.dangerDeep,
+            color: AppColors.errorBanner,
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -30,7 +30,7 @@ class ErrorBanner extends StatelessWidget {
               style: const TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w700,
-                color: AppColors.dangerDeep,
+                color: AppColors.errorBanner,
               ),
             ),
           ),

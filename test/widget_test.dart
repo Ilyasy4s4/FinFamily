@@ -70,7 +70,7 @@ void main() {
       _phoneScreen(tester);
       await tester.pumpWidget(const FinFamilyApp());
 
-      await tester.enterText(_field(0), 'ilyas@example.com');
+      await tester.enterText(_field(0), 'ilyas@gmail.com');
       await tester.enterText(_field(1), 'Salah12345');
       await tester.tap(find.text('Masuk'));
       await tester.pumpAndSettle();
@@ -82,7 +82,7 @@ void main() {
       _phoneScreen(tester);
       await tester.pumpWidget(const FinFamilyApp());
 
-      await tester.enterText(_field(0), 'ilyas@example.com');
+      await tester.enterText(_field(0), 'ilyas@gmail.com');
       await tester.enterText(_field(1), 'Keluarga123');
       await tester.tap(find.text('Masuk'));
       await tester.pumpAndSettle();
