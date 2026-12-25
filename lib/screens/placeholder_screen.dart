@@ -17,8 +17,9 @@ class PlaceholderScreen extends StatelessWidget {
   final String title;
   final String userName;
 
-  void _logout(BuildContext context) {
-    AuthRepository.instance.logout();
+  Future<void> _logout(BuildContext context) async {
+    await AuthRepository.instance.logout();
+    if (!context.mounted) return;
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute<void>(builder: (_) => const LoginScreen()),
       (route) => false,

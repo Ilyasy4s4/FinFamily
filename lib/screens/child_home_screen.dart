@@ -29,8 +29,9 @@ class ChildHomeScreen extends StatelessWidget {
   /// Pindah tab (1 = Catat, 2 = Analisis, 3 = Umpan Balik).
   final ValueChanged<int> onNavigate;
 
-  void _logout(BuildContext context) {
-    AuthRepository.instance.logout();
+  Future<void> _logout(BuildContext context) async {
+    await AuthRepository.instance.logout();
+    if (!context.mounted) return;
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute<void>(builder: (_) => const LoginScreen()),
       (route) => false,
@@ -71,7 +72,8 @@ class ChildHomeScreen extends StatelessWidget {
     final advice = switch (summary.status) {
       UsageStatus.aman => 'Pengeluaranmu masih aman.',
       UsageStatus.waspada => 'Mulai kurangi jajan ya.',
-      UsageStatus.merah => 'Jatah hampir habis, tahan dulu belanja yang tidak perlu.',
+      UsageStatus.merah =>
+        'Jatah hampir habis, tahan dulu belanja yang tidak perlu.',
       UsageStatus.melebihi => '',
     };
     return '$base $advice';
@@ -336,10 +338,7 @@ class _AlertBox extends StatelessWidget {
           if (label != null) ...[
             Text(
               label!,
-              style: TextStyle(
-                fontWeight: FontWeight.w800,
-                color: foreground,
-              ),
+              style: TextStyle(fontWeight: FontWeight.w800, color: foreground),
             ),
             const SizedBox(width: 10),
           ],

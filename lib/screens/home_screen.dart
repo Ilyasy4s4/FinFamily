@@ -39,8 +39,9 @@ class HomeScreen extends StatelessWidget {
 
   bool get _isKepala => Session.role == FamilyRole.kepala;
 
-  void _logout(BuildContext context) {
-    AuthRepository.instance.logout();
+  Future<void> _logout(BuildContext context) async {
+    await AuthRepository.instance.logout();
+    if (!context.mounted) return;
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute<void>(builder: (_) => const LoginScreen()),
       (route) => false,
@@ -129,7 +130,8 @@ class HomeScreen extends StatelessWidget {
     final advice = switch (summary.status) {
       UsageStatus.aman => 'Pengeluaran masih terkendali.',
       UsageStatus.waspada => 'Disarankan rem jajan santai ya!',
-      UsageStatus.merah => 'Batas hampir habis, rem belanja Sekunder dan Tersier.',
+      UsageStatus.merah =>
+        'Batas hampir habis, rem belanja Sekunder dan Tersier.',
       UsageStatus.melebihi => '',
     };
     return '$base $advice';
@@ -327,7 +329,11 @@ class HomeScreen extends StatelessWidget {
                       for (final item in transactions.take(3)) ...[
                         TransactionTile(
                           transaction: item,
-                          dateText: _dateWithAuthor(item.date, item.authorEmail, now),
+                          dateText: _dateWithAuthor(
+                            item.date,
+                            item.authorEmail,
+                            now,
+                          ),
                         ),
                         const SizedBox(height: 10),
                       ],
@@ -349,7 +355,11 @@ class HomeScreen extends StatelessWidget {
   String _dateWithAuthor(DateTime date, String authorEmail, DateTime now) {
     final day = relativeDay(date, now);
     if (authorEmail.isEmpty) return day;
-    final name = AuthRepository.instance.nameOf(authorEmail).trim().split(' ').first;
+    final name = AuthRepository.instance
+        .nameOf(authorEmail)
+        .trim()
+        .split(' ')
+        .first;
     return name.isEmpty ? day : '$day · $name';
   }
 
@@ -376,7 +386,11 @@ class HomeScreen extends StatelessWidget {
             _isKepala
                 ? 'Isi gaji, kebutuhan, dan cicilan supaya batas belanja bisa dihitung.'
                 : 'Minta Kepala Keluarga mengisi pengaturan keuangan agar batas belanja bisa dihitung.',
-            style: const TextStyle(fontSize: 13.5, height: 1.45, color: AppColors.body),
+            style: const TextStyle(
+              fontSize: 13.5,
+              height: 1.45,
+              color: AppColors.body,
+            ),
           ),
           if (_isKepala) ...[
             const SizedBox(height: 10),
