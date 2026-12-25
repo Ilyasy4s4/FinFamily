@@ -117,6 +117,7 @@ void main() {
       await tester.enterText(_field(1), 'ilyas.santoso@');
       await tester.enterText(_field(2), 'abc12');
       await tester.enterText(_field(3), 'abc13');
+      await tester.ensureVisible(find.text('Daftar'));
       await tester.tap(find.text('Daftar'));
       await tester.pumpAndSettle();
 
@@ -132,6 +133,7 @@ void main() {
       await tester.enterText(_field(1), 'ilyas@example.com');
       await tester.enterText(_field(2), 'Keluarga123');
       await tester.enterText(_field(3), 'Keluarga123');
+      await tester.ensureVisible(find.text('Daftar'));
       await tester.tap(find.text('Daftar'));
       await tester.pumpAndSettle();
 
@@ -147,6 +149,7 @@ void main() {
         await tester.enterText(_field(1), 'sari.dewi@example.com');
         await tester.enterText(_field(2), 'Keluarga123');
         await tester.enterText(_field(3), 'Keluarga123');
+        await tester.ensureVisible(find.text('Daftar'));
         await tester.tap(find.text('Daftar'));
         await tester.pumpAndSettle();
 

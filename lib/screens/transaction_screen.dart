@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 
 import '../data/session.dart';
 import '../data/family_repository.dart';
-import '../data/transaction_repository.dart';
 import '../models/receipt_item.dart';
 import '../models/transaction.dart';
 import '../services/category_service.dart';
@@ -64,8 +63,6 @@ class _TransactionScreenState extends State<TransactionScreen> {
     _dateText.dispose();
     super.dispose();
   }
-
-  String get _email => Session.spaceId;
 
   /// Meminta usulan kategori dari layanan (sekarang aturan, nanti model).
   Future<void> _onNameChanged(String value) async {

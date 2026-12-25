@@ -1,5 +1,3 @@
-import 'package:flutter/foundation.dart';
-
 import '../api/api_client.dart';
 import '../api/json_utils.dart';
 import 'app_sync.dart';
@@ -101,16 +99,16 @@ class AuthRepository {
         AppUser(
           id: 'fixture-ilyas',
           name: 'Ilyas',
-          email: 'ilyas@gmail.com',
+          email: 'ilyas@example.com',
           password: 'Keluarga123',
           setupDone: true,
           role: 'kepala',
           familyId: _fixtureFamilyId,
           familyName: 'Keluarga Ilyas',
-          spaceId: 'ilyas@gmail.com',
+          spaceId: 'ilyas@example.com',
           spaceOwnerName: 'Ilyas',
           ownFamilyId: _fixtureFamilyId,
-          ownSpaceId: 'ilyas@gmail.com',
+          ownSpaceId: 'ilyas@example.com',
           allowance: 0,
           isOwner: true,
           isInFamily: false,
@@ -124,7 +122,7 @@ class AuthRepository {
           role: 'pasangan',
           familyId: _fixtureFamilyId,
           familyName: 'Keluarga Ilyas',
-          spaceId: 'ilyas@gmail.com',
+          spaceId: 'ilyas@example.com',
           spaceOwnerName: 'Ilyas',
           ownFamilyId: 'fixture-family-siti',
           ownSpaceId: 'siti.santoso@example.com',
@@ -141,7 +139,7 @@ class AuthRepository {
           role: 'anak',
           familyId: _fixtureFamilyId,
           familyName: 'Keluarga Ilyas',
-          spaceId: 'ilyas@gmail.com',
+          spaceId: 'ilyas@example.com',
           spaceOwnerName: 'Ilyas',
           ownFamilyId: 'fixture-family-andi',
           ownSpaceId: 'gusti@gmail.com',
@@ -152,7 +150,7 @@ class AuthRepository {
       ]);
     _names
       ..clear()
-      ..['ilyas@gmail.com'] = 'Ilyas'
+      ..['ilyas@example.com'] = 'Ilyas'
       ..['siti.santoso@example.com'] = 'Siti Santoso'
       ..['gusti@gmail.com'] = 'Andi Santoso';
     currentUser = null;

@@ -27,7 +27,7 @@ class FinanceRepository extends ChangeNotifier {
   void reset() {
     _byEmail
       ..clear()
-      ..['ilyas@gmail.com'] = const SavedFinance(
+      ..['ilyas@example.com'] = const SavedFinance(
         setup: FinanceSetup(
           gaji: 8000000,
           kebutuhan: 4000000,

@@ -17,6 +17,7 @@ Plan _plan(int target, int years) => Plan(
       name: 'Uji',
       targetAmount: target,
       years: years,
+      startDate: DateTime.now(),
     );
 
 /// Akun dengan sisa uang bulanan Rp1.500.000 dan belum punya rencana.

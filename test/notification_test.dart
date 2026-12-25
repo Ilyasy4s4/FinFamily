@@ -53,19 +53,20 @@ void main() {
   });
 
   test('plan yang belum cukup memberi saran perpanjang waktu', () {
-    const plan = Plan(
+    final plan = Plan(
       id: 'p1',
       goal: PlanGoal.rumah,
       name: 'Rumah Pertama',
       targetAmount: 300000000,
       years: 15,
+      startDate: DateTime.now(),
     );
 
     final items = _service.build(
       month: _month,
       summary: const UsageSummary(used: 0, limit: 1500000),
       setup: _setup,
-      plans: const [plan],
+      plans: [plan],
       extraLimit: 0,
     );
 

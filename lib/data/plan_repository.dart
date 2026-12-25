@@ -36,7 +36,7 @@ class PlanRepository extends ChangeNotifier {
   void reset() {
     _byEmail
       ..clear()
-      ..['ilyas@gmail.com'] = [
+      ..['ilyas@example.com'] = [
         // Perlu Rp350.000 per bulan (sisa Rp28 jt dalam 80 bulan). Tertinggal dari jadwal.
         Plan(
           id: 'p1',
