@@ -25,7 +25,7 @@ class TransactionRepository extends ChangeNotifier {
       int amount,
       Kategori k,
       int ago, {
-      String by = 'ilyas@gmail.com',
+      String by = 'ilyas@example.com',
     }) =>
         Transaction(
           id: id,
@@ -48,7 +48,7 @@ class TransactionRepository extends ChangeNotifier {
     // Urutan dari yang terlama ke terbaru (tanggal sama: yang di belakang tampil di atas).
     _byEmail
       ..clear()
-      ..['ilyas@gmail.com'] = [
+      ..['ilyas@example.com'] = [
         // Transaksi pribadi Anak (Andi): terpakai Rp450.000 dari jatah.
         p('a4', 'Transport kampus', 312000, Kategori.primer, 3),
         p('a3', 'Buku kuliah', 85000, Kategori.primer, 2),

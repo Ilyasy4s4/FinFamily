@@ -1,7 +1,8 @@
-import 'package:flutter/foundation.dart';
+import 'dart:async';
 
 import '../api/api_client.dart';
 import '../api/json_utils.dart';
+import '../services/google_auth_service.dart';
 import 'app_sync.dart';
 
 /// Akun yang sedang login. Di mode remote, field berasal dari `AuthUser`
@@ -92,6 +93,15 @@ class AuthRepository {
   final Map<String, String> _names = {};
   AppUser? currentUser;
 
+  GoogleAuthService _googleAuthService = GoogleSignInAuthService();
+
+  GoogleAuthService get googleAuthService => _googleAuthService;
+
+  /// Menyuntikkan layanan Google Sign-In (mis. fake pada test).
+  void configureGoogleAuth(GoogleAuthService service) {
+    _googleAuthService = service;
+  }
+
   static const _fixtureFamilyId = 'fixture-family-ilyas';
 
   void _seedFixture() {
@@ -101,16 +111,16 @@ class AuthRepository {
         AppUser(
           id: 'fixture-ilyas',
           name: 'Ilyas',
-          email: 'ilyas@gmail.com',
+          email: 'ilyas@example.com',
           password: 'Keluarga123',
           setupDone: true,
           role: 'kepala',
           familyId: _fixtureFamilyId,
           familyName: 'Keluarga Ilyas',
-          spaceId: 'ilyas@gmail.com',
+          spaceId: 'ilyas@example.com',
           spaceOwnerName: 'Ilyas',
           ownFamilyId: _fixtureFamilyId,
-          ownSpaceId: 'ilyas@gmail.com',
+          ownSpaceId: 'ilyas@example.com',
           allowance: 0,
           isOwner: true,
           isInFamily: false,
@@ -124,7 +134,7 @@ class AuthRepository {
           role: 'pasangan',
           familyId: _fixtureFamilyId,
           familyName: 'Keluarga Ilyas',
-          spaceId: 'ilyas@gmail.com',
+          spaceId: 'ilyas@example.com',
           spaceOwnerName: 'Ilyas',
           ownFamilyId: 'fixture-family-siti',
           ownSpaceId: 'siti.santoso@example.com',
@@ -141,7 +151,7 @@ class AuthRepository {
           role: 'anak',
           familyId: _fixtureFamilyId,
           familyName: 'Keluarga Ilyas',
-          spaceId: 'ilyas@gmail.com',
+          spaceId: 'ilyas@example.com',
           spaceOwnerName: 'Ilyas',
           ownFamilyId: 'fixture-family-andi',
           ownSpaceId: 'gusti@gmail.com',
@@ -152,7 +162,7 @@ class AuthRepository {
       ]);
     _names
       ..clear()
-      ..['ilyas@gmail.com'] = 'Ilyas'
+      ..['ilyas@example.com'] = 'Ilyas'
       ..['siti.santoso@example.com'] = 'Siti Santoso'
       ..['gusti@gmail.com'] = 'Andi Santoso';
     currentUser = null;
@@ -237,7 +247,11 @@ class AuthRepository {
     final data = asMap(
       await ApiClient.instance.post(
         '/auth/register',
-        body: {'name': name.trim(), 'email': _normalize(email), 'password': password},
+        body: {
+          'name': name.trim(),
+          'email': _normalize(email),
+          'password': password,
+        },
         auth: false,
       ),
     );
@@ -269,8 +283,17 @@ class AuthRepository {
         auth: false,
       ),
     );
-    final token = asString(data['accessToken']);
-    final userMap = asMap(data['user']);
+    return _establishRemoteSession(
+      token: asString(data['accessToken']),
+      userMap: asMap(data['user']),
+    );
+  }
+
+  /// Shared oleh login email dan Google: simpan token, isi user, hydrate.
+  Future<AppUser?> _establishRemoteSession({
+    required String token,
+    required Map<String, dynamic> userMap,
+  }) async {
     if (token.isEmpty || userMap.isEmpty) {
       throw const ApiException('Respons login dari server tidak valid.');
     }
@@ -288,11 +311,27 @@ class AuthRepository {
     return currentUser;
   }
 
+  /// Login dengan Google. Mengembalikan `null` jika pengguna membatalkan dialog.
+  Future<AppUser?> loginWithGoogle() async {
+    final idToken = await _googleAuthService.signIn();
+    if (idToken == null) return null;
+    final data = asMap(
+      await ApiClient.instance.post(
+        '/auth/google',
+        body: {'idToken': idToken},
+        auth: false,
+      ),
+    );
+    return _establishRemoteSession(
+      token: asString(data['accessToken']),
+      userMap: asMap(data['user']),
+    );
+  }
+
   /// Memulihkan sesi dari token tersimpan saat aplikasi dibuka.
   Future<AppUser?> restoreSession() async {
     if (ApiClient.instance.fixtureMode) return currentUser;
-    if (ApiClient.instance.token == null ||
-        ApiClient.instance.token!.isEmpty) {
+    if (ApiClient.instance.token == null || ApiClient.instance.token!.isEmpty) {
       return null;
     }
     try {
@@ -397,10 +436,7 @@ class AuthRepository {
     if (!ApiClient.instance.isRemote) return;
     await ApiClient.instance.post(
       '/auth/change-password',
-      body: {
-        'currentPassword': currentPassword,
-        'newPassword': newPassword,
-      },
+      body: {'currentPassword': currentPassword, 'newPassword': newPassword},
     );
   }
 
@@ -411,22 +447,21 @@ class AuthRepository {
     AppSync.clearAll();
   }
 
-  Future<void> logout() {
-    if (!ApiClient.instance.isRemote) {
-      currentUser = null;
-      return Future.value();
-    }
-    return _logoutRemote();
-  }
-
-  Future<void> _logoutRemote() async {
-    try {
-      await ApiClient.instance.post('/auth/logout');
-    } catch (_) {
-      // Logout tetap dilakukan secara lokal walau server tidak terjangkau.
+  /// Logout eksplisit: bersihkan sesi lokal, keluar dari Google, dan beri tahu
+  /// backend secara best-effort tanpa menahan navigasi.
+  Future<void> logout() async {
+    final api = ApiClient.instance;
+    if (api.isRemote && (api.token?.isNotEmpty ?? false)) {
+      // Backend stateless; jangan blokir logout jika jaringan bermasalah.
+      unawaited(api.post('/auth/logout').then<void>((_) {}).catchError((_) {}));
     }
     currentUser = null;
-    await ApiClient.instance.setToken(null);
+    await api.setToken(null);
     AppSync.clearAll();
+    try {
+      await _googleAuthService.signOut();
+    } catch (_) {
+      // Logout lokal tetap berhasil walau SDK Google gagal.
+    }
   }
 }

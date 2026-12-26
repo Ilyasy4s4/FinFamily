@@ -55,7 +55,7 @@ class FamilyRepository extends ChangeNotifier {
 
   static final FamilyRepository instance = FamilyRepository._();
 
-  static const ilyas = 'ilyas@gmail.com';
+  static const ilyas = 'ilyas@example.com';
   static const siti = 'siti.santoso@example.com';
   static const andi = 'gusti@gmail.com';
 

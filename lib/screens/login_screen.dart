@@ -1,18 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../api/api_client.dart';
 import '../data/auth_repository.dart';
 import '../theme/app_colors.dart';
+import '../utils/auth_error_messages.dart';
+import '../utils/auth_navigation.dart';
 import '../utils/validators.dart';
 import '../widgets/app_text_field.dart';
 import '../widgets/brand_logo.dart';
 import '../widgets/error_banner.dart';
 import '../widgets/gradient_button.dart';
+import '../widgets/google_sign_in_button.dart';
 import '../widgets/login_background.dart';
-import 'main_shell.dart';
 import 'register_screen.dart';
-import 'setup_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -27,7 +27,10 @@ class _LoginScreenState extends State<LoginScreen> {
   final _passwordController = TextEditingController();
 
   bool _isLoading = false;
+  bool _isGoogleLoading = false;
   String? _loginError;
+
+  bool get _isBusy => _isLoading || _isGoogleLoading;
 
   @override
   void dispose() {
@@ -37,6 +40,7 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _handleLogin() async {
+    if (_isBusy) return;
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() => _loginError = null);
     if (!(_formKey.currentState?.validate() ?? false)) return;
@@ -51,11 +55,11 @@ class _LoginScreenState extends State<LoginScreen> {
         _emailController.text,
         _passwordController.text,
       );
-    } on ApiException catch (e) {
+    } catch (error) {
       if (!mounted) return;
       setState(() {
         _isLoading = false;
-        _loginError = e.message;
+        _loginError = authErrorMessage(error);
       });
       return;
     }
@@ -69,14 +73,37 @@ class _LoginScreenState extends State<LoginScreen> {
     }
 
     setState(() => _isLoading = false);
-    final setupDone = user.setupDone;
     // Akun baru -> Pengaturan Awal, akun lama -> Beranda (test case LG_002).
-    Navigator.of(context).pushReplacement(
-      MaterialPageRoute<void>(
-        builder: (_) =>
-            setupDone ? const MainShell() : const SetupScreen(),
-      ),
-    );
+    goToPostLogin(context, user);
+  }
+
+  Future<void> _handleGoogleLogin() async {
+    if (_isBusy) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _loginError = null;
+      _isGoogleLoading = true;
+    });
+
+    final AppUser? user;
+    try {
+      user = await AuthRepository.instance.loginWithGoogle();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _isGoogleLoading = false;
+        _loginError = authErrorMessage(error);
+      });
+      return;
+    }
+    if (!mounted) return;
+    if (user == null) {
+      // Pengguna menutup dialog Google: bukan error.
+      setState(() => _isGoogleLoading = false);
+      return;
+    }
+    setState(() => _isGoogleLoading = false);
+    goToPostLogin(context, user);
   }
 
   Future<void> _openRegister() async {
@@ -100,6 +127,8 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final googleAvailable =
+        AuthRepository.instance.googleAuthService.isConfigured;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.dark.copyWith(
         statusBarColor: Colors.transparent,
@@ -115,8 +144,10 @@ class _LoginScreenState extends State<LoginScreen> {
             SafeArea(
               child: LayoutBuilder(
                 builder: (context, constraints) {
-                  final logoGap =
-                      (constraints.maxHeight * 0.09).clamp(48.0, 84.0);
+                  final logoGap = (constraints.maxHeight * 0.09).clamp(
+                    48.0,
+                    84.0,
+                  );
                   return SingleChildScrollView(
                     padding: const EdgeInsets.fromLTRB(26, 36, 26, 32),
                     child: Center(
@@ -183,8 +214,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                         AutofillHints.password,
                                       ],
                                       onFieldSubmitted: (_) => _handleLogin(),
-                                      validator: (value) =>
-                                          Validators.required(
+                                      validator: (value) => Validators.required(
                                         value,
                                         'Password wajib diisi',
                                       ),
@@ -197,8 +227,19 @@ class _LoginScreenState extends State<LoginScreen> {
                             GradientButton(
                               label: 'Masuk',
                               isLoading: _isLoading,
-                              onPressed: _handleLogin,
+                              onPressed: _isBusy ? null : _handleLogin,
                             ),
+                            if (googleAvailable) ...[
+                              const SizedBox(height: 18),
+                              const AuthOrDivider(),
+                              const SizedBox(height: 18),
+                              GoogleSignInButton(
+                                key: const Key('google_sign_in_button'),
+                                label: 'Masuk dengan Google',
+                                isLoading: _isGoogleLoading,
+                                onPressed: _isBusy ? null : _handleGoogleLogin,
+                              ),
+                            ],
                             const SizedBox(height: 22),
                             _buildFooter(),
                           ],

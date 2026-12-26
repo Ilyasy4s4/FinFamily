@@ -48,3 +48,6 @@ app.*.map.json
 .widget_preview/
 
 image/*.pdf
+
+# Konfigurasi lokal (pakai --dart-define-from-file=config/dev.json)
+/config/dev.json

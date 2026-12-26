@@ -3,10 +3,13 @@ import 'package:flutter/material.dart';
 import '../api/api_client.dart';
 import '../data/auth_repository.dart';
 import '../theme/app_colors.dart';
+import '../utils/auth_error_messages.dart';
+import '../utils/auth_navigation.dart';
 import '../utils/validators.dart';
 import '../widgets/app_background.dart';
 import '../widgets/app_text_field.dart';
 import '../widgets/gradient_button.dart';
+import '../widgets/google_sign_in_button.dart';
 import '../widgets/info_card.dart';
 
 /// Layar "Buat akun". Jika berhasil, menutup diri dan mengirim email ke Login.
@@ -25,7 +28,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _confirmController = TextEditingController();
 
   bool _isLoading = false;
+  bool _isGoogleLoading = false;
   bool _emailTaken = false;
+
+  bool get _isBusy => _isLoading || _isGoogleLoading;
 
   @override
   void dispose() {
@@ -37,6 +43,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   }
 
   Future<void> _handleRegister() async {
+    if (_isBusy) return;
     FocusManager.instance.primaryFocus?.unfocus();
     _emailTaken = false;
     if (!(_formKey.currentState?.validate() ?? false)) return;
@@ -62,14 +69,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
         email: email,
         password: _passwordController.text,
       );
-    } on ApiException catch (e) {
+    } catch (error) {
       if (!mounted) return;
       setState(() {
         _isLoading = false;
-        _emailTaken = e.statusCode == 409;
+        _emailTaken = error is ApiException && error.statusCode == 409;
       });
       _formKey.currentState?.validate();
-      if (!_emailTaken) _showError(e.message);
+      if (!_emailTaken) _showError(authErrorMessage(error));
       return;
     }
     if (!mounted) return;
@@ -77,11 +84,38 @@ class _RegisterScreenState extends State<RegisterScreen> {
     Navigator.of(context).pop(email.toLowerCase());
   }
 
-  void _showError(String message) => ScaffoldMessenger.of(context)
-      .showSnackBar(SnackBar(content: Text(message)));
+  Future<void> _handleGoogleLogin() async {
+    if (_isBusy) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    _emailTaken = false;
+    setState(() => _isGoogleLoading = true);
+
+    final AppUser? user;
+    try {
+      user = await AuthRepository.instance.loginWithGoogle();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _isGoogleLoading = false);
+      _showError(authErrorMessage(error));
+      return;
+    }
+    if (!mounted) return;
+    if (user == null) {
+      setState(() => _isGoogleLoading = false);
+      return;
+    }
+    setState(() => _isGoogleLoading = false);
+    goToPostLogin(context, user, clearStack: true);
+  }
+
+  void _showError(String message) =>
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
 
   @override
   Widget build(BuildContext context) {
+    final googleAvailable =
+        AuthRepository.instance.googleAuthService.isConfigured;
     return Scaffold(
       backgroundColor: AppColors.background,
       body: Stack(
@@ -215,8 +249,19 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       GradientButton(
                         label: 'Daftar',
                         isLoading: _isLoading,
-                        onPressed: _handleRegister,
+                        onPressed: _isBusy ? null : _handleRegister,
                       ),
+                      if (googleAvailable) ...[
+                        const SizedBox(height: 18),
+                        const AuthOrDivider(),
+                        const SizedBox(height: 18),
+                        GoogleSignInButton(
+                          key: const Key('google_sign_in_button'),
+                          label: 'Lanjutkan dengan Google',
+                          isLoading: _isGoogleLoading,
+                          onPressed: _isBusy ? null : _handleGoogleLogin,
+                        ),
+                      ],
                       const SizedBox(height: 20),
                       Wrap(
                         alignment: WrapAlignment.center,
