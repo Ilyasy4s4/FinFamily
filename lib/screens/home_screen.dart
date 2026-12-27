@@ -8,6 +8,7 @@ import '../data/notification_repository.dart';
 import '../data/plan_repository.dart';
 import '../data/session.dart';
 import '../data/transaction_repository.dart';
+import '../models/app_notification.dart';
 import '../models/plan.dart';
 import '../models/usage_status.dart';
 import '../services/budget_service.dart';
@@ -152,11 +153,11 @@ class HomeScreen extends StatelessWidget {
     final insight = finance == null
         ? null
         : FinancialClassifier.instance.assess(finance.setup);
-    final notifications = NotificationService.instance.forSpace(space, now);
-    final unread = NotificationRepository.instance.unreadCount(
-      space,
-      notifications,
-    );
+    final notificationRepo = NotificationRepository.instance;
+    final notifications = notificationRepo.isRemote
+        ? (notificationRepo.cachedFor(space) ?? const <AppNotification>[])
+        : NotificationService.instance.forSpace(space, now);
+    final unread = notificationRepo.unreadCount(space, notifications);
 
     final first = (AuthRepository.instance.currentUser?.name ?? '')
         .trim()

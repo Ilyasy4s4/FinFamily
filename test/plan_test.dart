@@ -48,9 +48,15 @@ Future<void> _openPlan(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
-Future<void> _openForm(WidgetTester tester) async {
-  await tester.tap(find.text('Tambah Rencana'));
+Future<void> _tapVisible(WidgetTester tester, Finder finder) async {
+  await tester.ensureVisible(finder);
   await tester.pumpAndSettle();
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _openForm(WidgetTester tester) async {
+  await _tapVisible(tester, find.text('Tambah Rencana'));
 }
 
 Future<void> _fill(WidgetTester tester, {String name = 'Dana Kuliah Anak', required String target, required String years}) async {
@@ -97,14 +103,16 @@ void main() {
   });
 
   group('Layar Plan', () {
-    testWidgets('akun Ilyas melihat rencana contoh yang belum cukup', (tester) async {
+    testWidgets('akun Ilyas melihat rencana contoh yang belum tercapai', (tester) async {
       AuthRepository.instance.login('ilyas@example.com', 'Keluarga123');
       await _openPlan(tester);
 
       expect(find.text('Tambah Rencana'), findsOneWidget);
-      expect(find.text('Rumah Pertama'), findsOneWidget);
-      expect(find.text('Belum cukup'), findsOneWidget);
-      expect(find.text('Target Rp 300.000.000 · Rp 1.666.667 per bulan'), findsOneWidget);
+      expect(find.text('Kuliah Anak'), findsOneWidget);
+      expect(find.text('Dana Darurat'), findsOneWidget);
+      expect(find.text('Liburan Keluarga'), findsOneWidget);
+      expect(find.text('Butuh Akselerasi'), findsOneWidget);
+      expect(find.text('Perlu Rp 350.000 /bln'), findsOneWidget);
     });
 
     testWidgets('PLN_009: pilihan tujuan, simpan, tampil di daftar, detail mencukupi',
@@ -114,7 +122,14 @@ void main() {
       expect(find.textContaining('Belum ada rencana'), findsOneWidget);
 
       await _openForm(tester);
-      for (final goal in ['Dana pendidikan', 'Pembelian rumah', 'Dana pensiun', 'Lainnya']) {
+      for (final goal in [
+        'Dana pendidikan',
+        'Pembelian rumah',
+        'Dana pensiun',
+        'Dana darurat',
+        'Liburan',
+        'Lainnya',
+      ]) {
         expect(find.text(goal), findsOneWidget, reason: goal);
       }
 
@@ -122,17 +137,16 @@ void main() {
       expect(find.text('Rp 833.333'), findsOneWidget);
       expect(find.text('Rencana layak'), findsOneWidget);
 
-      await tester.tap(find.text('Simpan'));
-      await tester.pumpAndSettle();
+      await _tapVisible(tester, find.text('Simpan'));
 
       expect(find.text('Rencana tersimpan.'), findsOneWidget);
       expect(find.text('Dana Kuliah Anak'), findsOneWidget);
-      expect(find.text('Target Rp 150.000.000 · Rp 833.333 per bulan'), findsOneWidget);
+      expect(find.text('Perlu Rp 833.333 /bln'), findsOneWidget);
+      expect(find.text('Rp 150.000.000'), findsOneWidget);
 
-      await tester.tap(find.text('Dana Kuliah Anak'));
-      await tester.pumpAndSettle();
+      await _tapVisible(tester, find.text('Dana Kuliah Anak'));
       expect(find.text('Detail rencana'), findsOneWidget);
-      expect(find.textContaining('mencukupi untuk menabung Rp 833.333'), findsOneWidget);
+      expect(find.textContaining('mencukupi untuk menyisihkan Rp 833.333'), findsOneWidget);
       expect(find.textContaining('tidak mencukupi'), findsNothing);
       expect(find.text('Rp 1.500.000'), findsWidgets);
     });
@@ -146,11 +160,11 @@ void main() {
       await _fill(tester, name: 'Kuliah Cepat', target: '150000000', years: '5');
       expect(find.text('Rp 2.500.000'), findsOneWidget);
       expect(find.text('Belum cukup'), findsOneWidget);
-      await tester.tap(find.text('Simpan'));
-      await tester.pumpAndSettle();
+      await _tapVisible(tester, find.text('Simpan'));
+      expect(find.text('Uang belum cukup'), findsOneWidget);
+      await _tapVisible(tester, find.text('Tetap simpan'));
 
-      await tester.tap(find.text('Kuliah Cepat'));
-      await tester.pumpAndSettle();
+      await _tapVisible(tester, find.text('Kuliah Cepat'));
       expect(find.textContaining('tidak mencukupi'), findsWidgets);
       expect(find.textContaining('Sekunder atau Tersier'), findsOneWidget);
       expect(find.textContaining('perpanjang waktu menjadi 9 tahun'), findsOneWidget);
@@ -162,8 +176,7 @@ void main() {
       await _openForm(tester);
 
       await _fill(tester, target: '150000000', years: '0');
-      await tester.tap(find.text('Simpan'));
-      await tester.pumpAndSettle();
+      await _tapVisible(tester, find.text('Simpan'));
       expect(find.text('Target waktu tidak valid'), findsOneWidget);
       expect(PlanRepository.instance.all(_rina), isEmpty);
 
@@ -172,8 +185,7 @@ void main() {
       expect(find.text('Rp 1.250.000'), findsOneWidget);
       expect(find.text('Rencana layak'), findsOneWidget);
 
-      await tester.tap(find.text('Simpan'));
-      await tester.pumpAndSettle();
+      await _tapVisible(tester, find.text('Simpan'));
       expect(PlanRepository.instance.all(_rina).length, 1);
     });
 
@@ -182,8 +194,7 @@ void main() {
       await _openPlan(tester);
       await _openForm(tester);
 
-      await tester.tap(find.text('Simpan'));
-      await tester.pumpAndSettle();
+      await _tapVisible(tester, find.text('Simpan'));
 
       expect(find.text('Nama rencana wajib diisi'), findsOneWidget);
       expect(find.text('Target dana wajib diisi'), findsOneWidget);

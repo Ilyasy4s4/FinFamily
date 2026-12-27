@@ -120,7 +120,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Notifikasi'), findsOneWidget);
-    expect(find.text('Plan Rumah Pertama belum tercapai'), findsOneWidget);
+    expect(find.text('Pemakaian batas sudah 70%'), findsOneWidget);
 
     await tester.tap(find.text('Tandai semua dibaca'));
     await tester.pumpAndSettle();

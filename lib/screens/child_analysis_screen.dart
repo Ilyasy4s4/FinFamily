@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 
+import '../api/api_client.dart';
+import '../data/child_analysis_repository.dart';
 import '../data/family_repository.dart';
 import '../data/session.dart';
 import '../data/transaction_repository.dart';
+import '../models/child_analysis.dart';
 import '../models/transaction.dart';
 import '../models/usage_status.dart';
 import '../theme/app_colors.dart';
@@ -24,21 +27,128 @@ const _wantsMid = 0.3; // >= 30%  -> perlu dijaga
 
 /// Analisis untuk Anak: uangnya habis ke mana bulan ini.
 /// Hanya memakai transaksi pribadi Anak (bukan data keluarga).
-class ChildAnalysisScreen extends StatelessWidget {
+///
+/// Mode remote memuat `GET /analysis/child` (dihitung backend); mode fixture
+/// menghitung dari cache transaksi di memori.
+class ChildAnalysisScreen extends StatefulWidget {
   const ChildAnalysisScreen({super.key});
 
   @override
+  State<ChildAnalysisScreen> createState() => _ChildAnalysisScreenState();
+}
+
+class _ChildAnalysisScreenState extends State<ChildAnalysisScreen> {
+  late final bool _remote = ApiClient.instance.isRemote;
+  ChildAnalysisData? _data;
+  bool _loading = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_remote) _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final data = await ChildAnalysisRepository.instance.childSelf();
+      if (!mounted) return;
+      setState(() {
+        _data = data;
+        _loading = false;
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = e.message;
+      });
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: Listenable.merge([
-        TransactionRepository.instance,
-        FamilyRepository.instance,
-      ]),
-      builder: (context, _) => _buildContent(context),
+    if (!_remote) {
+      return ListenableBuilder(
+        listenable: Listenable.merge([
+          TransactionRepository.instance,
+          FamilyRepository.instance,
+        ]),
+        builder: (context, _) => _buildFixture(context),
+      );
+    }
+    final data = _data;
+    if (data == null) {
+      return _shell(
+        _loading
+            ? const Center(child: CircularProgressIndicator())
+            : _errorState(),
+      );
+    }
+    final now = DateTime.now();
+    final currentWeek = data.weekly.isEmpty
+        ? 0
+        : ((data.currentWeek ?? (((now.day - 1) ~/ 7) + 1)) - 1)
+              .clamp(0, data.weekly.length - 1);
+    return _shell(
+      _buildView(
+        jatah: data.allowance,
+        totals: data.totals,
+        insight: data.insight,
+        top: data.topTransactions,
+        weekly: data.weekly,
+        currentWeek: currentWeek,
+        hasItems: data.transactionCount > 0,
+      ),
     );
   }
 
-  Widget _buildContent(BuildContext context) {
+  Widget _shell(Widget child) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        const Positioned.fill(child: AppBackground()),
+        SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 430),
+              child: child,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _errorState() {
+    return Padding(
+      padding: const EdgeInsets.all(28),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.cloud_off_rounded, size: 44, color: AppColors.body),
+          const SizedBox(height: 12),
+          Text(
+            _error ?? 'Gagal memuat analisis.',
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 14, height: 1.5, color: AppColors.body),
+          ),
+          const SizedBox(height: 16),
+          FilledButton(
+            onPressed: _load,
+            style: FilledButton.styleFrom(backgroundColor: AppColors.accentDeep),
+            child: const Text('Coba lagi'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFixture(BuildContext context) {
     final now = DateTime.now();
     final email = Session.email;
     final jatah = FamilyRepository.instance.jatahOf(email);
@@ -66,6 +176,14 @@ class ChildAnalysisScreen extends StatelessWidget {
     }
     final total = primer + sekunder + tersier;
     final wants = sekunder + tersier;
+    final totals = ChildTotals(
+      primer: primer,
+      sekunder: sekunder,
+      tersier: tersier,
+      total: total,
+      needs: primer,
+      wants: wants,
+    );
 
     final top = ([...items]..sort((a, b) => b.amount.compareTo(a.amount)))
         .take(3)
@@ -79,70 +197,115 @@ class ChildAnalysisScreen extends StatelessWidget {
       weekly[index] += t.amount;
     }
 
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        const Positioned.fill(child: AppBackground()),
-        SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(22, 22, 22, 28),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 430),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const Text(
-                      'Analisis Jatahku',
-                      style: TextStyle(
-                        fontSize: 28,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.6,
-                        color: AppColors.ink,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Uangmu habis ke mana di ${monthName(now)}.',
-                      style: const TextStyle(fontSize: 15, color: AppColors.body),
-                    ),
-                    const SizedBox(height: 18),
-                    _buildJatahCard(total, jatah),
-                    const SizedBox(height: 14),
-                    if (items.isEmpty)
-                      _card(
-                        child: const Text(
-                          'Belum ada pengeluaran bulan ini. Catat pengeluaranmu dulu, nanti analisisnya muncul di sini.',
-                          style: TextStyle(
-                            fontSize: 14,
-                            height: 1.5,
-                            color: AppColors.body,
-                          ),
-                        ),
-                      )
-                    else ...[
-                      _buildInsight(total, wants),
-                      const SizedBox(height: 14),
-                      _buildDonutCard(primer, sekunder, tersier, total),
-                      const SizedBox(height: 22),
-                      const Text(
-                        'Paling banyak habis di',
-                        style: _sectionStyle,
-                      ),
-                      const SizedBox(height: 10),
-                      _buildTopCard(top),
-                      const SizedBox(height: 22),
-                      const Text('Pola per minggu', style: _sectionStyle),
-                      const SizedBox(height: 10),
-                      _buildWeeklyCard(weekly, (now.day - 1) ~/ 7),
-                    ],
-                  ],
-                ),
-              ),
+    return _shell(
+      _buildView(
+        jatah: jatah,
+        totals: totals,
+        insight: _localInsight(total, wants),
+        top: top,
+        weekly: weekly,
+        currentWeek: (now.day - 1) ~/ 7,
+        hasItems: items.isNotEmpty,
+      ),
+    );
+  }
+
+  ChildSpendingInsight _localInsight(int total, int wants) {
+    final share = total <= 0 ? 0.0 : wants / total;
+    final pct = (share * 100).round();
+    if (share >= _wantsHigh) {
+      return ChildSpendingInsight(
+        level: 'merah',
+        share: share,
+        percent: pct,
+        message:
+            'Lebih dari separuh pengeluaranmu ($pct%) habis untuk keinginan. Coba tahan jajan dan pilih yang benar-benar perlu.',
+      );
+    }
+    if (share >= _wantsMid) {
+      return ChildSpendingInsight(
+        level: 'waspada',
+        share: share,
+        percent: pct,
+        message:
+            'Keinginanmu $pct% dari total pengeluaran. Masih wajar, tapi jaga supaya tidak makin naik.',
+      );
+    }
+    return ChildSpendingInsight(
+      level: 'aman',
+      share: share,
+      percent: pct,
+      message:
+          'Bagus! Sebagian besar uangmu dipakai untuk kebutuhan. Keinginanmu hanya $pct%.',
+    );
+  }
+
+  Widget _buildView({
+    required int jatah,
+    required ChildTotals totals,
+    required ChildSpendingInsight insight,
+    required List<Transaction> top,
+    required List<int> weekly,
+    required int currentWeek,
+    required bool hasItems,
+  }) {
+    final now = DateTime.now();
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(22, 22, 22, 28),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'Analisis Jatahku',
+            style: TextStyle(
+              fontSize: 28,
+              fontWeight: FontWeight.w700,
+              letterSpacing: -0.6,
+              color: AppColors.ink,
             ),
           ),
-        ),
-      ],
+          const SizedBox(height: 4),
+          Text(
+            'Uangmu habis ke mana di ${monthName(now)}.',
+            style: const TextStyle(fontSize: 15, color: AppColors.body),
+          ),
+          const SizedBox(height: 18),
+          _buildJatahCard(totals.total, jatah),
+          const SizedBox(height: 14),
+          if (!hasItems)
+            _card(
+              child: const Text(
+                'Belum ada pengeluaran bulan ini. Catat pengeluaranmu dulu, nanti analisisnya muncul di sini.',
+                style: TextStyle(
+                  fontSize: 14,
+                  height: 1.5,
+                  color: AppColors.body,
+                ),
+              ),
+            )
+          else ...[
+            _buildInsight(insight),
+            const SizedBox(height: 14),
+            _buildDonutCard(
+              totals.primer,
+              totals.sekunder,
+              totals.tersier,
+              totals.total,
+            ),
+            const SizedBox(height: 22),
+            const Text(
+              'Paling banyak habis di',
+              style: _sectionStyle,
+            ),
+            const SizedBox(height: 10),
+            _buildTopCard(top),
+            const SizedBox(height: 22),
+            const Text('Pola per minggu', style: _sectionStyle),
+            const SizedBox(height: 10),
+            _buildWeeklyCard(weekly, currentWeek),
+          ],
+        ],
+      ),
     );
   }
 
@@ -225,27 +388,13 @@ class ChildAnalysisScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildInsight(int total, int wants) {
-    final share = total <= 0 ? 0.0 : wants / total;
-    final pct = (share * 100).round();
-    final (UsageStatus level, IconData icon, String text) = share >= _wantsHigh
-        ? (
-            UsageStatus.merah,
-            Icons.warning_amber_rounded,
-            'Lebih dari separuh pengeluaranmu ($pct%) habis untuk keinginan. Coba tahan jajan dan pilih yang benar-benar perlu.',
-          )
-        : share >= _wantsMid
-        ? (
-            UsageStatus.waspada,
-            Icons.info_outline_rounded,
-            'Keinginanmu $pct% dari total pengeluaran. Masih wajar, tapi jaga supaya tidak makin naik.',
-          )
-        : (
-            UsageStatus.aman,
-            Icons.thumb_up_alt_outlined,
-            'Bagus! Sebagian besar uangmu dipakai untuk kebutuhan. Keinginanmu hanya $pct%.',
-          );
-    final style = statusStyleFor(level);
+  Widget _buildInsight(ChildSpendingInsight insight) {
+    final style = statusStyleFor(insight.status);
+    final icon = switch (insight.status) {
+      UsageStatus.merah => Icons.warning_amber_rounded,
+      UsageStatus.waspada => Icons.info_outline_rounded,
+      _ => Icons.thumb_up_alt_outlined,
+    };
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -259,7 +408,7 @@ class ChildAnalysisScreen extends StatelessWidget {
           const SizedBox(width: 12),
           Expanded(
             child: Text(
-              text,
+              insight.message,
               style: TextStyle(
                 fontSize: 14,
                 height: 1.45,
@@ -357,12 +506,17 @@ class ChildAnalysisScreen extends StatelessWidget {
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.end,
                       children: [
-                        Text(
-                          weekly[i] == 0 ? '' : _short(weekly[i]),
-                          style: const TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.ink,
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.center,
+                          child: Text(
+                            weekly[i] == 0 ? '' : _short(weekly[i]),
+                            maxLines: 1,
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.ink,
+                            ),
                           ),
                         ),
                         const SizedBox(height: 4),
@@ -381,16 +535,21 @@ class ChildAnalysisScreen extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(height: 6),
-                        Text(
-                          'M${i + 1}',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: i == currentWeek
-                                ? FontWeight.w800
-                                : FontWeight.w500,
-                            color: i == currentWeek
-                                ? AppColors.accentDeep
-                                : AppColors.body,
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.center,
+                          child: Text(
+                            'M${i + 1}',
+                            maxLines: 1,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: i == currentWeek
+                                  ? FontWeight.w800
+                                  : FontWeight.w500,
+                              color: i == currentWeek
+                                  ? AppColors.accentDeep
+                                  : AppColors.body,
+                            ),
                           ),
                         ),
                       ],

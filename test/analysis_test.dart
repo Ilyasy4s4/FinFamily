@@ -183,7 +183,10 @@ void main() {
       AuthRepository.instance.login('ilyas@example.com', 'Keluarga123');
       await _openAnalisis(tester);
 
-      await tester.tap(find.text('Cek apakah Plan masa depanmu masih aman'));
+      final link = find.text('Cek apakah Plan masa depanmu masih aman');
+      await tester.ensureVisible(link);
+      await tester.pumpAndSettle();
+      await tester.tap(link);
       await tester.pumpAndSettle();
       final bar = tester.widget<NavigationBar>(find.byType(NavigationBar));
       expect(bar.selectedIndex, 3);

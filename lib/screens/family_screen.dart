@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../api/api_client.dart';
+import '../data/app_sync.dart';
 import '../data/auth_repository.dart';
 import '../data/family_repository.dart';
 import '../data/session.dart';
@@ -40,7 +42,7 @@ class _FamilyScreenState extends State<FamilyScreen> {
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
-  void _join() {
+  Future<void> _join() async {
     FocusManager.instance.primaryFocus?.unfocus();
     final code = _code.text.trim();
     if (code.isEmpty) {
@@ -48,18 +50,51 @@ class _FamilyScreenState extends State<FamilyScreen> {
       return;
     }
     final repo = FamilyRepository.instance;
-    final result = repo.join(Session.email, code);
-    switch (result) {
-      case JoinResult.ok:
-        _code.clear();
-        setState(() => _joinError = null);
-        _snack('Berhasil bergabung sebagai ${repo.roleOf(Session.email).label}.');
-      case JoinResult.invalid:
-        setState(() => _joinError = 'Kode undangan tidak valid');
-      case JoinResult.expired:
-        setState(() => _joinError = 'Kode undangan sudah kedaluwarsa');
-      case JoinResult.alreadyMember:
-        setState(() => _joinError = 'Kamu sudah tergabung di keluarga');
+    if (!ApiClient.instance.isRemote) {
+      final result = repo.join(Session.email, code);
+      switch (result) {
+        case JoinResult.ok:
+          final owner = repo.spaceOf(Session.email);
+          final role = repo.roleOf(Session.email);
+          AuthRepository.instance.applyFixtureMembership(
+            Session.email,
+            role: role.name,
+            ownerEmail: owner,
+            ownerName: AuthRepository.instance.nameOf(owner),
+            familyId: 'fixture-family-$owner',
+            familyName: 'Keluarga ${AuthRepository.instance.nameOf(owner)}',
+            allowance: 0,
+            setupDone: true,
+            inFamily: true,
+          );
+          _code.clear();
+          setState(() => _joinError = null);
+          _snack('Berhasil bergabung sebagai ${role.label}.');
+        case JoinResult.invalid:
+          setState(() => _joinError = 'Kode undangan tidak valid');
+        case JoinResult.expired:
+          setState(() => _joinError = 'Kode undangan sudah kedaluwarsa');
+        case JoinResult.alreadyMember:
+          setState(() => _joinError = 'Kamu sudah tergabung di keluarga');
+      }
+      return;
+    }
+
+    try {
+      final outcome = await repo.joinByCode(code);
+      AuthRepository.instance.adoptUser(outcome.user);
+      AppSync.clearAll();
+      await AppSync.hydrateFromServer();
+      if (!mounted) return;
+      _code.clear();
+      setState(() => _joinError = null);
+      final label = outcome.roleLabel.isNotEmpty
+          ? outcome.roleLabel
+          : outcome.role.label;
+      _snack('Berhasil bergabung sebagai $label.');
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _joinError = e.message);
     }
   }
 
@@ -75,13 +110,35 @@ class _FamilyScreenState extends State<FamilyScreen> {
     );
   }
 
+  Future<void> _openInvites() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.background,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      builder: (_) => _InviteListSheet(owner: Session.spaceId),
+    );
+  }
+
   Future<void> _setJatah(String email) async {
     final amount = await showDialog<int>(
       context: context,
       builder: (_) => _JatahDialog(initial: FamilyRepository.instance.jatahOf(email)),
     );
     if (amount == null || !mounted) return;
-    FamilyRepository.instance.setJatah(email, amount);
+    try {
+      await FamilyRepository.instance.setAllowanceFor(
+        Session.spaceId,
+        email,
+        amount,
+      );
+    } on ApiException catch (e) {
+      if (mounted) _snack(e.message);
+      return;
+    }
+    if (!mounted) return;
     _snack('Jatah tersimpan.');
   }
 
@@ -104,7 +161,17 @@ class _FamilyScreenState extends State<FamilyScreen> {
       ),
     );
     if (role == null || !mounted) return;
-    FamilyRepository.instance.changeRole(Session.spaceId, email, role);
+    try {
+      await FamilyRepository.instance.changeRoleFor(
+        Session.spaceId,
+        email,
+        role,
+      );
+    } on ApiException catch (e) {
+      if (mounted) _snack(e.message);
+      return;
+    }
+    if (!mounted) return;
     _snack('Peran diubah menjadi ${role.label}.');
   }
 
@@ -130,8 +197,72 @@ class _FamilyScreenState extends State<FamilyScreen> {
       ),
     );
     if (ok != true || !mounted) return;
-    FamilyRepository.instance.removeMember(Session.spaceId, email);
+    try {
+      await FamilyRepository.instance.removeMemberFrom(
+        Session.spaceId,
+        email,
+      );
+    } on ApiException catch (e) {
+      if (mounted) _snack(e.message);
+      return;
+    }
+    if (!mounted) return;
     _snack('Anggota dihapus.');
+  }
+
+  Future<void> _leave() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        title: const Text('Keluar dari keluarga?'),
+        content: const Text(
+          'Kamu akan kembali ke ruang pribadimu. Data keluarga ini tetap tersimpan.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Batal'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Keluar'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final email = Session.email;
+    try {
+      final updated = await FamilyRepository.instance.leaveCurrentFamily();
+      if (updated != null) {
+        AuthRepository.instance.adoptUser(updated);
+        AppSync.clearAll();
+        await AppSync.hydrateFromServer();
+      } else {
+        final current = AuthRepository.instance.currentUser;
+        final oldOwner = FamilyRepository.instance.spaceOf(email);
+        FamilyRepository.instance.removeMember(oldOwner, email);
+        final first = (current?.name ?? '').trim().split(RegExp(r'\s+')).first;
+        AuthRepository.instance.applyFixtureMembership(
+          email,
+          role: 'kepala',
+          ownerEmail: email,
+          familyId: current?.ownFamilyId,
+          familyName: first.isEmpty ? 'Keluarga Saya' : 'Keluarga $first',
+          ownerName: current?.name,
+          allowance: 0,
+          setupDone: true,
+          inFamily: false,
+        );
+      }
+    } on ApiException catch (e) {
+      if (mounted) _snack(e.message);
+      return;
+    }
+    if (!mounted) return;
+    _snack('Kamu sudah keluar dari keluarga.');
   }
 
   void _onAction(_MemberAction action, String email) {
@@ -230,6 +361,20 @@ class _FamilyScreenState extends State<FamilyScreen> {
                             'Opsional. Seluruh fitur tetap bisa dipakai sendirian.',
                             textAlign: TextAlign.center,
                             style: TextStyle(fontSize: 12.5, color: AppColors.muted),
+                          ),
+                          TextButton(
+                            onPressed: _openInvites,
+                            child: const Text('Lihat Daftar Undangan'),
+                          ),
+                        ] else if (Session.spaceId != me) ...[
+                          const SizedBox(height: 12),
+                          TextButton.icon(
+                            onPressed: _leave,
+                            style: TextButton.styleFrom(
+                              foregroundColor: AppColors.dangerDeep,
+                            ),
+                            icon: const Icon(Icons.logout_rounded, size: 18),
+                            label: const Text('Keluar dari Keluarga'),
                           ),
                         ],
                         const SizedBox(height: 20),
@@ -417,6 +562,33 @@ class _InviteSheet extends StatefulWidget {
 class _InviteSheetState extends State<_InviteSheet> {
   FamilyRole _role = FamilyRole.pasangan;
   Invite? _invite;
+  bool _creating = false;
+  String? _error;
+
+  Future<void> _create() async {
+    if (_creating) return;
+    setState(() {
+      _creating = true;
+      _error = null;
+    });
+    try {
+      final invite = await FamilyRepository.instance.createInviteFor(
+        widget.owner,
+        _role,
+      );
+      if (!mounted) return;
+      setState(() {
+        _creating = false;
+        _invite = invite;
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _creating = false;
+        _error = e.message;
+      });
+    }
+  }
 
   Widget _roleOption(FamilyRole role, String description) {
     final selected = _role == role;
@@ -485,12 +657,22 @@ class _InviteSheetState extends State<_InviteSheet> {
               _roleOption(FamilyRole.pasangan, 'Mencatat transaksi, melihat laporan, dan mengatur Plan.'),
               const SizedBox(height: 10),
               _roleOption(FamilyRole.anak, 'Hanya melihat jatah dan transaksi pribadinya.'),
+              if (_error != null) ...[
+                const SizedBox(height: 12),
+                Text(
+                  _error!,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.dangerDeep,
+                  ),
+                ),
+              ],
               const SizedBox(height: 18),
               GradientButton(
                 label: 'Buat Kode Undangan',
-                onPressed: () => setState(() {
-                  _invite = FamilyRepository.instance.createInvite(widget.owner, _role);
-                }),
+                isLoading: _creating,
+                onPressed: _create,
               ),
               TextButton(
                 onPressed: () => Navigator.of(context).pop(),
@@ -553,6 +735,231 @@ class _InviteSheetState extends State<_InviteSheet> {
               ),
             ],
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _InviteListSheet extends StatefulWidget {
+  const _InviteListSheet({required this.owner});
+
+  final String owner;
+
+  @override
+  State<_InviteListSheet> createState() => _InviteListSheetState();
+}
+
+class _InviteListSheetState extends State<_InviteListSheet> {
+  List<Invite>? _invites;
+  bool _loading = true;
+  String? _error;
+  String? _revoking;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final list = await FamilyRepository.instance.loadInvitesFor(widget.owner);
+      if (!mounted) return;
+      setState(() {
+        _invites = list;
+        _loading = false;
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = e.message;
+      });
+    }
+  }
+
+  Future<void> _revoke(Invite invite) async {
+    final id = invite.id.isNotEmpty ? invite.id : invite.code;
+    setState(() {
+      _revoking = id;
+      _error = null;
+    });
+    try {
+      await FamilyRepository.instance.revokeInviteFor(id);
+      if (!mounted) return;
+      setState(() => _revoking = null);
+      await _load();
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _revoking = null;
+        _error = e.message;
+      });
+    }
+  }
+
+  String _formatDate(DateTime date) {
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'Mei',
+      'Jun',
+      'Jul',
+      'Agu',
+      'Sep',
+      'Okt',
+      'Nov',
+      'Des',
+    ];
+    return '${date.day} ${months[date.month - 1]} ${date.year}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final invites = _invites;
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(22, 22, 22, 22),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 520),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Daftar Undangan',
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: AppColors.ink),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'Kode berlaku 7 hari dan hanya bisa dipakai sekali.',
+                style: TextStyle(fontSize: 13.5, color: AppColors.body),
+              ),
+              const SizedBox(height: 14),
+              if (_loading)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 24),
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else if (_error != null && (invites == null || invites.isEmpty))
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      _error!,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.dangerDeep,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextButton(
+                      onPressed: _load,
+                      child: const Text('Coba lagi'),
+                    ),
+                  ],
+                )
+              else if (invites == null || invites.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 20),
+                  child: Text(
+                    'Belum ada undangan.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 14, color: AppColors.body),
+                  ),
+                )
+              else ...[
+                if (_error != null) ...[
+                  Text(
+                    _error!,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.dangerDeep,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                Flexible(
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: invites.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 10),
+                    itemBuilder: (context, index) {
+                      final invite = invites[index];
+                      final id = invite.id.isNotEmpty ? invite.id : invite.code;
+                      final active = invite.status == 'active';
+                      final revoking = _revoking == id;
+                      return Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: active ? AppColors.softFill : Colors.white,
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(color: AppColors.fieldBorder),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    invite.code,
+                                    style: const TextStyle(
+                                      fontSize: 17,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: 1.2,
+                                      color: AppColors.ink,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    'Peran: ${invite.role.label}',
+                                    style: const TextStyle(fontSize: 12.5, color: AppColors.body),
+                                  ),
+                                  Text(
+                                    active
+                                        ? '${invite.statusLabel} · berlaku sampai ${_formatDate(invite.expiresAt)}'
+                                        : invite.statusLabel,
+                                    style: const TextStyle(fontSize: 12.5, color: AppColors.body),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (active)
+                              TextButton(
+                                onPressed: revoking ? null : () => _revoke(invite),
+                                child: revoking
+                                    ? const SizedBox(
+                                        width: 16,
+                                        height: 16,
+                                        child: CircularProgressIndicator(strokeWidth: 2),
+                                      )
+                                    : const Text('Cabut'),
+                              ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+              const SizedBox(height: 10),
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('Tutup'),
+              ),
+            ],
+          ),
         ),
       ),
     );

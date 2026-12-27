@@ -1,3 +1,5 @@
+import '../api/json_utils.dart';
+
 /// Tingkat kepentingan sebuah pengingat.
 enum AppNotificationLevel { info, warning, danger }
 
@@ -13,6 +15,22 @@ class AppNotification {
     required this.level,
     this.actionTab,
   });
+
+  /// Bentuk item dari `GET /notifications` backend.
+  factory AppNotification.fromJson(Map<String, dynamic> json) {
+    final rawTab = json['actionTab'];
+    return AppNotification(
+      id: asString(json['id']),
+      title: asString(json['title']),
+      message: asString(json['message']),
+      level: switch (asString(json['level'])) {
+        'danger' => AppNotificationLevel.danger,
+        'warning' => AppNotificationLevel.warning,
+        _ => AppNotificationLevel.info,
+      },
+      actionTab: rawTab is num ? rawTab.toInt() : null,
+    );
+  }
 
   final String id;
   final String title;

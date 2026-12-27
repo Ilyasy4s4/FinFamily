@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:finfamily/data/auth_repository.dart';
 import 'package:finfamily/data/finance_repository.dart';
@@ -25,6 +26,7 @@ Future<void> _loginAs(
 
 void main() {
   setUp(() {
+    SharedPreferences.setMockInitialValues({});
     AuthRepository.instance.reset();
     FinanceRepository.instance.reset();
     TransactionRepository.instance.reset();
@@ -53,8 +55,9 @@ void main() {
       await _loginAs(tester, 'ilyas@example.com', 'Keluarga123');
 
       expect(find.text('Halo, Ilyas!'), findsOneWidget);
-      expect(find.text('Rp 1.500.000'), findsOneWidget);
-      expect(find.text('Rp 1.050.000 dari Rp 1.500.000'), findsOneWidget);
+      expect(find.text('Rp 450.000'), findsOneWidget);
+      expect(find.text('Terpakai Rp 1.050.000'), findsOneWidget);
+      expect(find.text('Batas Rp 1.500.000'), findsOneWidget);
       expect(find.text('Waspada 70%'), findsOneWidget);
       expect(find.text('Beras dan minyak'), findsOneWidget);
       expect(find.text('Kopi kafe'), findsOneWidget);
@@ -81,7 +84,8 @@ void main() {
 
       expect(find.text('Halo, Sari!'), findsOneWidget);
       expect(find.text('Rp 1.500.000'), findsOneWidget);
-      expect(find.text('Rp 0 dari Rp 1.500.000'), findsOneWidget);
+      expect(find.text('Terpakai Rp 0'), findsOneWidget);
+      expect(find.text('Batas Rp 1.500.000'), findsOneWidget);
       expect(find.text('Aman'), findsOneWidget);
       expect(find.textContaining('Belum ada transaksi'), findsOneWidget);
     });
@@ -107,7 +111,7 @@ void main() {
     testWidgets('tombol Keluar kembali ke Login', (tester) async {
       await _loginAs(tester, 'ilyas@example.com', 'Keluarga123');
 
-      await tester.tap(find.byIcon(Icons.more_vert));
+      await tester.tap(find.byTooltip('Menu'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Keluar'));
       await tester.pumpAndSettle();

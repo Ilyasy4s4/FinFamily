@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../api/api_client.dart';
 import '../data/feedback_repository.dart';
 import '../data/session.dart';
-import '../services/sentiment_service.dart';
 import '../theme/app_colors.dart';
 import '../utils/validators.dart';
 import '../widgets/app_background.dart';
@@ -49,20 +49,21 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
 
     setState(() => _sending = true);
     final text = _text.text.trim();
-    // Jika layanan sentimen gagal, umpan balik tetap disimpan tanpa label.
-    final sentiment = await analyzeSafely(SentimentService.instance, text);
-    if (!mounted) return;
-
-    FeedbackRepository.instance.add(
-      FeedbackEntry(
-        id: DateTime.now().microsecondsSinceEpoch.toString(),
-        authorEmail: Session.email,
+    try {
+      await FeedbackRepository.instance.submit(
         text: text,
+        authorEmail: Session.email,
         rating: _rating == 0 ? null : _rating,
-        sentiment: sentiment,
-        createdAt: DateTime.now(),
-      ),
-    );
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _sending = false);
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(e.message)));
+      return;
+    }
+    if (!mounted) return;
 
     _text.clear();
     setState(() {

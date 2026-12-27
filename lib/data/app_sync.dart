@@ -3,6 +3,7 @@ import '../api/json_utils.dart';
 import '../models/finance_setup.dart';
 import '../models/income_entry.dart';
 import '../models/plan.dart';
+import '../models/receipt_item.dart';
 import '../models/transaction.dart';
 import 'auth_repository.dart';
 import 'family_repository.dart';
@@ -11,6 +12,7 @@ import 'finance_repository.dart';
 import 'income_repository.dart';
 import 'notification_repository.dart';
 import 'plan_repository.dart';
+import 'receipt_repository.dart';
 import 'session.dart';
 import 'transaction_repository.dart';
 
@@ -22,6 +24,7 @@ abstract final class AppSync {
   static void clearAll() {
     if (!_api.isRemote) return;
     FinanceRepository.instance.clear();
+    FamilyRepository.instance.clearCache();
     TransactionRepository.instance.clear();
     PlanRepository.instance.clear();
     IncomeRepository.instance.reset();
@@ -33,6 +36,7 @@ abstract final class AppSync {
     if (!_api.isRemote) return;
     final user = AuthRepository.instance.currentUser;
     if (user == null) return;
+    await _loadFamily(user);
     FamilyRepository.instance.setJatah(user.email, user.allowance);
     await _loadFinance();
     await _loadTransactions();
@@ -40,6 +44,47 @@ abstract final class AppSync {
     if (user.role != 'anak') {
       await _loadPlans();
       await _loadIncomes();
+      await _loadNotifications();
+    }
+  }
+
+  /// Muat pusat notifikasi (khusus Kepala/Pasangan). Mock test lama yang belum
+  /// punya endpoint ini diabaikan agar hydrate tetap berhasil.
+  static Future<void> _loadNotifications() async {
+    try {
+      await NotificationRepository.instance.loadFromServer(Session.spaceId);
+    } on ApiException catch (e) {
+      if (e.statusCode != 403 && e.statusCode != 404 && e.statusCode != 405) {
+        rethrow;
+      }
+    }
+  }
+
+  /// Muat anggota keluarga aktif + simpan nama tampilan untuk label pencatat.
+  static Future<void> _loadFamily(AppUser user) async {
+    try {
+      final data = asMap(await _api.get('/families/me'));
+      final members = FamilyRepository.instance.applyFamilyDetail(data);
+      for (final member in members) {
+        AuthRepository.instance.rememberName(member.email, member.name);
+      }
+      final ownerEmail = asString(data['spaceId']).trim().toLowerCase();
+      final ownerName = asString(asMap(data['owner'])['name']);
+      if (ownerEmail.isNotEmpty && ownerName.isNotEmpty) {
+        AuthRepository.instance.rememberName(ownerEmail, ownerName);
+      }
+    } on ApiException catch (e) {
+      // Endpoint keluarga belum tersedia (mis. mock lama): pakai data pengguna.
+      if (e.statusCode != 404 && e.statusCode != 405) rethrow;
+      FamilyRepository.instance.applyFallback(
+        email: user.email,
+        spaceId: user.spaceId,
+        role: user.role,
+        allowance: user.allowance,
+        familyName: user.familyName,
+      );
+      AuthRepository.instance.rememberName(user.spaceId, user.spaceOwnerName);
+      AuthRepository.instance.rememberName(user.email, user.name);
     }
   }
 
@@ -166,6 +211,54 @@ abstract final class AppSync {
       'note': t.note,
     });
     TransactionRepository.instance.add(Session.spaceId, Transaction.fromJson(asMap(data)));
+  }
+
+  /// Simpan barang hasil scan struk.
+  /// Remote: `POST /receipts/save` (idempoten lewat [idempotencyKey]) lalu
+  /// tambahkan transaksi dari server ke cache. Fixture: satu transaksi per
+  /// barang lewat [addTransaction].
+  static Future<ReceiptSaveResult> saveScannedReceipt({
+    required String idempotencyKey,
+    required List<ReceiptItem> items,
+  }) async {
+    if (!_api.isRemote) {
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      final saved = <Transaction>[];
+      var index = 0;
+      for (final item in items) {
+        final transaction = Transaction(
+          id: '${now.microsecondsSinceEpoch}-${index++}',
+          name: item.name,
+          amount: item.price,
+          kategori: item.kategori,
+          date: today,
+          note: 'Dari scan struk',
+          authorEmail: Session.email,
+          isPersonal: Session.role == FamilyRole.anak,
+        );
+        await addTransaction(transaction);
+        saved.add(transaction);
+      }
+      return ReceiptSaveResult(
+        saveId: idempotencyKey,
+        idempotencyKey: idempotencyKey,
+        duplicate: false,
+        itemCount: saved.length,
+        total: saved.fold(0, (sum, tx) => sum + tx.amount),
+        transactions: saved,
+        transactionIds: [for (final tx in saved) tx.id],
+      );
+    }
+
+    final result = await ReceiptRepository.instance.save(
+      idempotencyKey: idempotencyKey,
+      items: items,
+    );
+    for (final transaction in result.transactions) {
+      TransactionRepository.instance.add(Session.spaceId, transaction);
+    }
+    return result;
   }
 
   static Future<void> removeTransaction(String id) async {

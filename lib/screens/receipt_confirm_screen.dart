@@ -2,8 +2,7 @@ import '../api/api_client.dart';
 import '../data/app_sync.dart';
 import 'package:flutter/material.dart';
 
-import '../data/session.dart';
-import '../data/family_repository.dart';
+import '../data/receipt_repository.dart';
 import '../models/receipt_item.dart';
 import '../models/transaction.dart';
 import '../services/receipt_service.dart';
@@ -13,6 +12,7 @@ import '../utils/validators.dart';
 import '../widgets/app_background.dart';
 import '../widgets/app_text_field.dart';
 import '../widgets/category_selector.dart';
+import '../widgets/error_banner.dart';
 import '../widgets/gradient_button.dart';
 
 /// Hasil layar konfirmasi: disimpan, pilih input manual, atau foto ulang.
@@ -40,45 +40,46 @@ class ReceiptConfirmScreen extends StatefulWidget {
 class _ReceiptConfirmScreenState extends State<ReceiptConfirmScreen> {
   late final List<ReceiptItem> _items = [...widget.items];
   bool _saved = false;
+  bool _saving = false;
+  String? _saveError;
+
+  /// Satu kunci per layar konfirmasi: dipakai ulang saat mencoba lagi setelah
+  /// gagal agar backend tidak membuat transaksi ganda.
+  late final String _idempotencyKey = ReceiptRepository.newIdempotencyKey();
 
   int get _total => receiptTotal(_items);
-  late final int _initialTotal = _total;
 
   /// Dijalankan sekali saja: tekan dua kali cepat tetap hanya satu transaksi (TRX_016).
   Future<void> _save() async {
-    if (_saved) return;
-    _saved = true;
-    final total = _initialTotal;
+    if (_saved || _saving) return;
+    setState(() {
+      _saved = true;
+      _saving = true;
+      _saveError = null;
+    });
 
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    var index = 0;
     try {
-    for (final item in [..._items]) {
-      await AppSync.addTransaction(
-        Transaction(
-          id: '${now.microsecondsSinceEpoch}-${index++}',
-          name: item.name,
-          amount: item.price,
-          kategori: item.kategori,
-          date: today,
-          note: 'Dari scan struk',
-          authorEmail: Session.email,
-          isPersonal: Session.role == FamilyRole.anak,
-        ),
+      final result = await AppSync.saveScannedReceipt(
+        idempotencyKey: _idempotencyKey,
+        items: [..._items],
       );
-      // Item yang sudah tersimpan tidak dikirim ulang jika dicoba lagi.
-      _items.remove(item);
-    }
+      if (!mounted) return;
+      Navigator.of(context).pop(ConfirmResult.saved(result.total));
     } on ApiException catch (e) {
       if (!mounted) return;
-      setState(() => _saved = false);
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(e.message)));
-      return;
+      setState(() {
+        _saved = false;
+        _saving = false;
+        _saveError = e.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _saved = false;
+        _saving = false;
+        _saveError = 'Gagal menyimpan struk. Coba lagi.';
+      });
     }
-    if (!mounted) return;
-    Navigator.of(context).pop(ConfirmResult.saved(total));
   }
 
   Future<void> _edit(int index) async {
@@ -267,14 +268,22 @@ class _ReceiptConfirmScreenState extends State<ReceiptConfirmScreen> {
                                 color: AppColors.ink,
                               ),
                             ),
-                            const Spacer(),
-                            Text(
-                              formatRupiah(_total),
-                              style: const TextStyle(
-                                fontSize: 26,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -0.6,
-                                color: AppColors.ink,
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Align(
+                                alignment: Alignment.centerRight,
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
+                                    formatRupiah(_total),
+                                    style: const TextStyle(
+                                      fontSize: 26,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: -0.6,
+                                      color: AppColors.ink,
+                                    ),
+                                  ),
+                                ),
                               ),
                             ),
                           ],
@@ -286,7 +295,15 @@ class _ReceiptConfirmScreenState extends State<ReceiptConfirmScreen> {
                         style: TextStyle(fontSize: 13, height: 1.5, color: AppColors.body),
                       ),
                       const SizedBox(height: 24),
-                      GradientButton(label: 'Simpan', onPressed: _save),
+                      if (_saveError != null) ...[
+                        ErrorBanner(message: _saveError!),
+                        const SizedBox(height: 12),
+                      ],
+                      GradientButton(
+                        label: 'Simpan',
+                        isLoading: _saving,
+                        onPressed: _saving ? null : _save,
+                      ),
                       const SizedBox(height: 12),
                       OutlinedButton(
                         onPressed: _retakeOrManual,

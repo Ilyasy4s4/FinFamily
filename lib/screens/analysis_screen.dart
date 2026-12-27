@@ -314,10 +314,13 @@ class AnalysisScreen extends StatelessWidget {
           const SizedBox(height: 14),
           for (var i = 0; i < entries.length; i++) ...[
             if (i > 0) const SizedBox(height: 16),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
                     nameOf(entries[i].key),
                     style: const TextStyle(
                       fontSize: 15,
@@ -325,16 +328,17 @@ class AnalysisScreen extends StatelessWidget {
                       color: AppColors.ink,
                     ),
                   ),
-                ),
-                Text(
-                  '${formatRupiah(totalOf(entries[i].value))} · ${formatTenths(shares[i])}',
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.ink,
+                  const SizedBox(width: 8),
+                  Text(
+                    '${formatRupiah(totalOf(entries[i].value))} · ${formatTenths(shares[i])}',
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.ink,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
             const SizedBox(height: 8),
             ClipRRect(

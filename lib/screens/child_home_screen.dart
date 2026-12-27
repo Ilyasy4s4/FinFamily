@@ -93,7 +93,6 @@ class ChildHomeScreen extends StatelessWidget {
     return _AlertBox(
       background: style.background,
       foreground: style.foreground,
-      label: summary.status.label,
       message: message,
     );
   }
@@ -317,13 +316,11 @@ class _AlertBox extends StatelessWidget {
     required this.background,
     required this.foreground,
     required this.message,
-    this.label,
   });
 
   final Color background;
   final Color foreground;
   final String message;
-  final String? label;
 
   @override
   Widget build(BuildContext context) {
@@ -333,22 +330,9 @@ class _AlertBox extends StatelessWidget {
         color: background,
         borderRadius: BorderRadius.circular(20),
       ),
-      child: Row(
-        children: [
-          if (label != null) ...[
-            Text(
-              label!,
-              style: TextStyle(fontWeight: FontWeight.w800, color: foreground),
-            ),
-            const SizedBox(width: 10),
-          ],
-          Expanded(
-            child: Text(
-              message,
-              style: TextStyle(fontSize: 14, height: 1.4, color: foreground),
-            ),
-          ),
-        ],
+      child: Text(
+        message,
+        style: TextStyle(fontSize: 14, height: 1.4, color: foreground),
       ),
     );
   }

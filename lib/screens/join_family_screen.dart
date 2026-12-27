@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../api/api_client.dart';
+import '../data/app_sync.dart';
 import '../data/auth_repository.dart';
 import '../data/family_repository.dart';
 import '../data/session.dart';
@@ -21,7 +23,8 @@ class JoinFamilyScreen extends StatefulWidget {
 class _JoinFamilyScreenState extends State<JoinFamilyScreen> {
   final _code = TextEditingController();
   String? _error;
-  Invite? _preview;
+  InvitePreview? _preview;
+  bool _checking = false;
   bool _joining = false;
 
   @override
@@ -30,7 +33,7 @@ class _JoinFamilyScreenState extends State<JoinFamilyScreen> {
     super.dispose();
   }
 
-  void _checkCode() {
+  Future<void> _checkCode() async {
     FocusManager.instance.primaryFocus?.unfocus();
     final code = _code.text.trim();
     if (code.isEmpty) {
@@ -41,84 +44,163 @@ class _JoinFamilyScreenState extends State<JoinFamilyScreen> {
       return;
     }
 
-    final invite = FamilyRepository.instance.findInvite(code);
-    if (invite == null) {
+    final repo = FamilyRepository.instance;
+    if (!ApiClient.instance.isRemote) {
+      final invite = repo.findInvite(code);
+      if (invite == null) {
+        setState(() {
+          _error = 'Kode undangan tidak valid';
+          _preview = null;
+        });
+        return;
+      }
+      if (invite.ownerEmail == Session.email) {
+        setState(() {
+          _error = 'Kamu tidak bisa memakai kode milik sendiri';
+          _preview = null;
+        });
+        return;
+      }
+      if (repo.isMember(Session.email)) {
+        setState(() {
+          _error = 'Kamu sudah tergabung di keluarga. Keluar dulu untuk pindah.';
+          _preview = null;
+        });
+        return;
+      }
+      if (DateTime.now().isAfter(invite.expiresAt)) {
+        setState(() {
+          _error = 'Kode undangan sudah kedaluwarsa';
+          _preview = null;
+        });
+        return;
+      }
+      final ownerName = AuthRepository.instance.nameOf(invite.ownerEmail);
       setState(() {
-        _error = 'Kode undangan tidak valid';
-        _preview = null;
-      });
-      return;
-    }
-    if (invite.ownerEmail == Session.email) {
-      setState(() {
-        _error = 'Kamu tidak bisa memakai kode milik sendiri';
-        _preview = null;
-      });
-      return;
-    }
-    if (FamilyRepository.instance.isMember(Session.email)) {
-      setState(() {
-        _error = 'Kamu sudah tergabung di keluarga. Keluar dulu untuk pindah.';
-        _preview = null;
-      });
-      return;
-    }
-    if (DateTime.now().isAfter(invite.expiresAt)) {
-      setState(() {
-        _error = 'Kode undangan sudah kedaluwarsa';
-        _preview = null;
+        _error = null;
+        _preview = InvitePreview(
+          valid: true,
+          code: invite.code,
+          role: invite.role,
+          roleLabel: invite.role.label,
+          familyName: repo.familyNameOf(invite.ownerEmail) ?? 'Keluarga $ownerName',
+          ownerName: ownerName,
+          ownerEmail: invite.ownerEmail,
+          expiresAt: invite.expiresAt,
+        );
       });
       return;
     }
 
     setState(() {
+      _checking = true;
       _error = null;
-      _preview = invite;
+      _preview = null;
     });
+    try {
+      final preview = await repo.previewInviteCode(code);
+      if (!mounted) return;
+      if (!preview.valid) {
+        setState(() {
+          _checking = false;
+          _error = preview.message ?? 'Kode undangan tidak valid';
+          _preview = null;
+        });
+        return;
+      }
+      setState(() {
+        _checking = false;
+        _error = null;
+        _preview = preview;
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _checking = false;
+        _error = e.message;
+        _preview = null;
+      });
+    }
   }
 
   Future<void> _join() async {
     final invite = _preview;
     if (invite == null || _joining) return;
 
-    setState(() => _joining = true);
-    final result = FamilyRepository.instance.join(Session.email, invite.code);
-    if (!mounted) return;
+    setState(() {
+      _joining = true;
+      _error = null;
+    });
 
-    switch (result) {
-      case JoinResult.ok:
-        AuthRepository.instance.currentUser?.setupDone = true;
-        final role = FamilyRepository.instance.roleOf(Session.email);
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(
-            SnackBar(
-              content: Text('Berhasil bergabung sebagai ${role.label}.'),
-            ),
+    if (!ApiClient.instance.isRemote) {
+      final result = FamilyRepository.instance.join(Session.email, invite.code);
+      if (!mounted) return;
+      switch (result) {
+        case JoinResult.ok:
+          final owner = FamilyRepository.instance.spaceOf(Session.email);
+          final role = FamilyRepository.instance.roleOf(Session.email);
+          final ownerName = AuthRepository.instance.nameOf(owner);
+          AuthRepository.instance.applyFixtureMembership(
+            Session.email,
+            role: role.name,
+            ownerEmail: owner,
+            ownerName: ownerName,
+            familyId: 'fixture-family-$owner',
+            familyName: invite.familyName ?? 'Keluarga $ownerName',
+            allowance: 0,
+            setupDone: true,
+            inFamily: true,
           );
-        Navigator.of(context).pushAndRemoveUntil(
-          MaterialPageRoute<void>(builder: (_) => const MainShell()),
-          (route) => false,
-        );
-      case JoinResult.invalid:
-        setState(() {
-          _joining = false;
-          _error = 'Kode undangan tidak valid';
-          _preview = null;
-        });
-      case JoinResult.expired:
-        setState(() {
-          _joining = false;
-          _error = 'Kode undangan sudah kedaluwarsa';
-          _preview = null;
-        });
-      case JoinResult.alreadyMember:
-        setState(() {
-          _joining = false;
-          _error = 'Kamu sudah tergabung di keluarga';
-          _preview = null;
-        });
+          _finishJoin('Berhasil bergabung sebagai ${role.label}.');
+        case JoinResult.invalid:
+          setState(() {
+            _joining = false;
+            _error = 'Kode undangan tidak valid';
+            _preview = null;
+          });
+        case JoinResult.expired:
+          setState(() {
+            _joining = false;
+            _error = 'Kode undangan sudah kedaluwarsa';
+            _preview = null;
+          });
+        case JoinResult.alreadyMember:
+          setState(() {
+            _joining = false;
+            _error = 'Kamu sudah tergabung di keluarga';
+            _preview = null;
+          });
+      }
+      return;
     }
+
+    try {
+      final outcome = await FamilyRepository.instance.joinByCode(invite.code);
+      AuthRepository.instance.adoptUser(outcome.user);
+      AppSync.clearAll();
+      await AppSync.hydrateFromServer();
+      if (!mounted) return;
+      final label = outcome.roleLabel.isNotEmpty
+          ? outcome.roleLabel
+          : outcome.role.label;
+      _finishJoin('Berhasil bergabung sebagai $label.');
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _joining = false;
+        _error = e.message;
+      });
+    }
+  }
+
+  void _finishJoin(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute<void>(builder: (_) => const MainShell()),
+      (route) => false,
+    );
   }
 
   @override
@@ -211,7 +293,7 @@ class _JoinFamilyScreenState extends State<JoinFamilyScreen> {
                             ],
                             const SizedBox(height: 14),
                             OutlinedButton(
-                              onPressed: _checkCode,
+                              onPressed: _checking ? null : _checkCode,
                               style: OutlinedButton.styleFrom(
                                 minimumSize: const Size.fromHeight(50),
                                 foregroundColor: AppColors.accentDeep,
@@ -226,7 +308,15 @@ class _JoinFamilyScreenState extends State<JoinFamilyScreen> {
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
-                              child: const Text('Cek Kode'),
+                              child: _checking
+                                  ? const SizedBox(
+                                      width: 20,
+                                      height: 20,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2.2,
+                                      ),
+                                    )
+                                  : const Text('Cek Kode'),
                             ),
                           ],
                         ),
@@ -275,8 +365,15 @@ class _JoinFamilyScreenState extends State<JoinFamilyScreen> {
     );
   }
 
-  Widget _buildPreview(Invite invite) {
-    final ownerName = AuthRepository.instance.nameOf(invite.ownerEmail);
+  Widget _buildPreview(InvitePreview invite) {
+    final ownerName = invite.ownerName ?? AuthRepository.instance.nameOf(invite.ownerEmail ?? '');
+    final familyName = (invite.familyName ?? '').trim().isNotEmpty
+        ? invite.familyName!
+        : 'Keluarga $ownerName';
+    final expires = invite.expiresAt;
+    final validity = expires != null
+        ? 'kode berlaku sampai ${_formatDate(expires)}'
+        : 'kode berlaku 7 hari';
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -293,7 +390,7 @@ class _JoinFamilyScreenState extends State<JoinFamilyScreen> {
           ),
           const SizedBox(height: 4),
           Text(
-            'Keluarga $ownerName',
+            familyName,
             style: const TextStyle(
               fontSize: 20,
               fontWeight: FontWeight.w800,
@@ -302,7 +399,7 @@ class _JoinFamilyScreenState extends State<JoinFamilyScreen> {
           ),
           const SizedBox(height: 6),
           Text(
-            'Peran: ${invite.role.label} · kode berlaku sampai ${_formatDate(invite.expiresAt)}',
+            'Peran: ${invite.roleLabelText} · $validity',
             style: const TextStyle(
               fontSize: 13.5,
               height: 1.5,

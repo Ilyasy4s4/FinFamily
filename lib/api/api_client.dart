@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Kesalahan yang berasal dari backend atau koneksi.
@@ -163,41 +164,10 @@ class ApiClient {
     }
   }
 
-  Future<dynamic> request(
-    String method,
-    String path, {
-    Map<String, dynamic>? query,
-    Object? body,
-    bool auth = true,
+  Future<dynamic> _handleResponse(
+    http.Response response, {
+    required bool auth,
   }) async {
-    final uri = _uri(path, query);
-    final headers = _headers(auth: auth);
-    final encoded = body == null ? null : jsonEncode(body);
-
-    Future<http.Response> send() {
-      return switch (method) {
-        'GET' => _http.get(uri, headers: headers),
-        'POST' => _http.post(uri, headers: headers, body: encoded),
-        'PUT' => _http.put(uri, headers: headers, body: encoded),
-        'PATCH' => _http.patch(uri, headers: headers, body: encoded),
-        'DELETE' => _http.delete(uri, headers: headers, body: encoded),
-        _ => Future.error(ArgumentError('Method tidak didukung: $method')),
-      };
-    }
-
-    http.Response response;
-    try {
-      response = await send().timeout(const Duration(seconds: 25));
-    } on TimeoutException {
-      throw const ApiException(
-        'Permintaan ke server terlalu lama. Periksa koneksi lalu coba lagi.',
-      );
-    } catch (_) {
-      throw const ApiException(
-        'Tidak dapat terhubung ke server FinFamily. Pastikan backend berjalan dan alamat API benar.',
-      );
-    }
-
     final decoded = _decodeBody(response.body);
     final status = response.statusCode;
 
@@ -217,6 +187,92 @@ class ApiClient {
       await _handleUnauthorized();
     }
     throw ApiException(_errorMessage(decoded, status), statusCode: status);
+  }
+
+  Future<http.Response> _sendGuarded(
+    Future<http.Response> Function() send, {
+    Duration timeout = const Duration(seconds: 25),
+  }) async {
+    try {
+      return await send().timeout(timeout);
+    } on TimeoutException {
+      throw const ApiException(
+        'Permintaan ke server terlalu lama. Periksa koneksi lalu coba lagi.',
+      );
+    } catch (_) {
+      throw const ApiException(
+        'Tidak dapat terhubung ke server FinFamily. Pastikan backend berjalan dan alamat API benar.',
+      );
+    }
+  }
+
+  Future<dynamic> request(
+    String method,
+    String path, {
+    Map<String, dynamic>? query,
+    Object? body,
+    bool auth = true,
+  }) async {
+    final uri = _uri(path, query);
+    final headers = _headers(auth: auth);
+    final encoded = body == null ? null : jsonEncode(body);
+
+    final response = await _sendGuarded(() {
+      return switch (method) {
+        'GET' => _http.get(uri, headers: headers),
+        'POST' => _http.post(uri, headers: headers, body: encoded),
+        'PUT' => _http.put(uri, headers: headers, body: encoded),
+        'PATCH' => _http.patch(uri, headers: headers, body: encoded),
+        'DELETE' => _http.delete(uri, headers: headers, body: encoded),
+        _ => Future.error(ArgumentError('Method tidak didukung: $method')),
+      };
+    });
+    return _handleResponse(response, auth: auth);
+  }
+
+  /// Kirim `multipart/form-data` berisi satu file (mis. foto struk) dan field
+  /// tambahan. Mengembalikan bagian `data` dari amplop respons seperti [request].
+  Future<dynamic> postMultipart(
+    String path, {
+    required String fileField,
+    required List<int> bytes,
+    required String filename,
+    String? contentType,
+    Map<String, String> fields = const {},
+    bool auth = true,
+  }) async {
+    final uri = _uri(path);
+    final request = http.MultipartRequest('POST', uri);
+    request.headers['Accept'] = 'application/json';
+    if (auth && _token != null) {
+      request.headers['Authorization'] = 'Bearer $_token';
+    }
+    request.fields.addAll(fields);
+    MediaType? mediaType;
+    if (contentType != null && contentType.trim().isNotEmpty) {
+      try {
+        mediaType = MediaType.parse(contentType.trim());
+      } catch (_) {
+        mediaType = null;
+      }
+    }
+    request.files.add(
+      http.MultipartFile.fromBytes(
+        fileField,
+        bytes,
+        filename: filename,
+        contentType: mediaType,
+      ),
+    );
+
+    final response = await _sendGuarded(
+      () async {
+        final streamed = await _http.send(request);
+        return http.Response.fromStream(streamed);
+      },
+      timeout: const Duration(seconds: 60),
+    );
+    return _handleResponse(response, auth: auth);
   }
 
   Future<dynamic> get(String path, {Map<String, dynamic>? query, bool auth = true}) =>

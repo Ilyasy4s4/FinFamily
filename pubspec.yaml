@@ -39,6 +39,8 @@ dependencies:
   http: ^1.2.2
   shared_preferences: ^2.3.2
   google_sign_in: ^7.1.0
+  image_picker: ^1.2.4
+  http_parser: ^4.1.2
 
 dev_dependencies:
   flutter_test:

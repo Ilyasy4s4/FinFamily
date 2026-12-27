@@ -196,6 +196,8 @@ void main() {
 
     testWidgets('Kepala Keluarga membuka dari Beranda dan bisa kembali', (tester) async {
       await _openAs(tester, _ilyas);
+      await tester.tap(find.byTooltip('Menu'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Umpan Balik'));
       await tester.pumpAndSettle();
 
@@ -213,7 +215,10 @@ void main() {
       await _openAs(tester, _ilyas);
       await tester.tap(find.text('Keluarga'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Kirim Umpan Balik'));
+      final kirim = find.text('Kirim Umpan Balik');
+      await tester.ensureVisible(kirim);
+      await tester.pumpAndSettle();
+      await tester.tap(kirim);
       await tester.pumpAndSettle();
 
       expect(find.text('Saran atau ulasan'), findsOneWidget);

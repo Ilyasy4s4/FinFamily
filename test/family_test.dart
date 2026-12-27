@@ -217,7 +217,7 @@ void main() {
       expect(find.byIcon(Icons.more_vert), findsNothing);
     });
 
-    testWidgets('bergabung sebagai Anak: menu berubah menjadi tiga (GAB_021)',
+    testWidgets('bergabung sebagai Anak: menu berubah menjadi empat (GAB_021)',
         (tester) async {
       _register('Dewi', _dewi);
       _family.codeGenerator = () => 'SMART-7K2P9';
@@ -230,7 +230,7 @@ void main() {
 
       expect(Session.role, FamilyRole.anak);
       final bar = tester.widget<NavigationBar>(find.byType(NavigationBar));
-      expect(bar.destinations.length, 3);
+      expect(bar.destinations.length, 4);
       expect(find.text('Sisa Jatah Bulan Ini'), findsOneWidget);
       expect(find.text('Jatah belum ditetapkan oleh Kepala Keluarga.'), findsOneWidget);
     });
@@ -318,14 +318,23 @@ void main() {
       expect(find.text('Beras dan minyak'), findsNothing);
     });
 
-    testWidgets('menu anggota, Plan, dan Analisis tidak ditampilkan', (tester) async {
+    testWidgets('menu anggota dan Plan tidak ditampilkan, Analisis memakai versi Anak', (tester) async {
       await _open(tester, _andi);
 
       final bar = tester.widget<NavigationBar>(find.byType(NavigationBar));
-      expect(bar.destinations.length, 3);
+      expect(bar.destinations.length, 4);
       expect(find.text('Keluarga'), findsNothing);
       expect(find.text('Plan'), findsNothing);
-      expect(find.text('Analisis'), findsNothing);
+
+      final navAnalisis = find.descendant(
+        of: find.byType(NavigationBar),
+        matching: find.text('Analisis'),
+      );
+      expect(navAnalisis, findsOneWidget);
+      await tester.tap(navAnalisis);
+      await tester.pumpAndSettle();
+      expect(find.text('Analisis Jatahku'), findsOneWidget);
+      expect(find.text('Hasil & Analisis'), findsNothing);
     });
 
     testWidgets('pengeluaran 80% dari jatah menampilkan peringatan waspada', (tester) async {

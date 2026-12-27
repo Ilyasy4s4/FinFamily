@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import '../api/api_client.dart';
+import '../api/json_utils.dart';
 import '../services/sentiment_service.dart';
 
 class FeedbackEntry {
@@ -11,6 +13,34 @@ class FeedbackEntry {
     this.rating,
     this.sentiment,
   });
+
+  factory FeedbackEntry.fromJson(Map<String, dynamic> json) {
+    final rawRating = json['rating'];
+    final rawSentiment = json['sentiment'];
+    Sentiment? sentiment;
+    if (rawSentiment is Map) {
+      final label = switch (rawSentiment['label']) {
+        'positif' => SentimentLabel.positif,
+        'negatif' => SentimentLabel.negatif,
+        'netral' => SentimentLabel.netral,
+        _ => null,
+      };
+      if (label != null) {
+        sentiment = Sentiment(
+          label: label,
+          score: (rawSentiment['score'] as num?)?.toDouble() ?? 0,
+        );
+      }
+    }
+    return FeedbackEntry(
+      id: asString(json['id']),
+      authorEmail: asString(json['authorEmail']).trim().toLowerCase(),
+      text: asString(json['text']),
+      rating: rawRating is num ? rawRating.round() : null,
+      sentiment: sentiment,
+      createdAt: parseDateTime(json['createdAt']),
+    );
+  }
 
   final String id;
   final String authorEmail;
@@ -43,13 +73,16 @@ class FeedbackSummary {
   final double? averageRating;
 }
 
-/// Umpan balik DUMMY (di memori). Nanti diganti API.
+/// Umpan balik pengguna. Mode remote memakai `POST /feedback` dan
+/// `GET /feedback/me`; mode fixture memakai data di memori.
 class FeedbackRepository extends ChangeNotifier {
   FeedbackRepository._();
 
   static final FeedbackRepository instance = FeedbackRepository._();
 
   final List<FeedbackEntry> _items = [];
+
+  bool get _remote => ApiClient.instance.isRemote;
 
   List<FeedbackEntry> get all => List.unmodifiable(_items);
 
@@ -61,6 +94,52 @@ class FeedbackRepository extends ChangeNotifier {
   void add(FeedbackEntry entry) {
     _items.add(entry);
     notifyListeners();
+  }
+
+  /// Kirim umpan balik baru. Remote: `POST /feedback` (sentimen dihitung
+  /// backend). Fixture: analisis sentimen lokal lalu simpan di memori.
+  Future<FeedbackEntry> submit({
+    required String text,
+    required String authorEmail,
+    int? rating,
+  }) async {
+    if (_remote) {
+      final body = <String, dynamic>{'text': text};
+      if (rating != null) body['rating'] = rating;
+      final data = asMap(
+        await ApiClient.instance.post('/feedback', body: body),
+      );
+      final entry = FeedbackEntry.fromJson(data);
+      _items.insert(0, entry);
+      notifyListeners();
+      return entry;
+    }
+    final sentiment = await analyzeSafely(SentimentService.instance, text);
+    final entry = FeedbackEntry(
+      id: DateTime.now().microsecondsSinceEpoch.toString(),
+      authorEmail: authorEmail,
+      text: text,
+      rating: rating,
+      sentiment: sentiment,
+      createdAt: DateTime.now(),
+    );
+    add(entry);
+    return entry;
+  }
+
+  /// Riwayat umpan balik milik pengguna yang login (terbaru lebih dulu).
+  Future<List<FeedbackEntry>> loadMine() async {
+    if (!_remote) return all;
+    final data = asMap(await ApiClient.instance.get('/feedback/me'));
+    final items = [
+      for (final raw in asList(data['items']))
+        FeedbackEntry.fromJson(asMap(raw)),
+    ];
+    _items
+      ..clear()
+      ..addAll(items);
+    notifyListeners();
+    return List.unmodifiable(_items);
   }
 
   FeedbackSummary summary() {

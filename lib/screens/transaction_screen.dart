@@ -1,7 +1,9 @@
 import '../api/api_client.dart';
 import '../data/app_sync.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
+import '../data/receipt_repository.dart';
 import '../data/session.dart';
 import '../data/family_repository.dart';
 import '../models/receipt_item.dart';
@@ -42,6 +44,7 @@ class _TransactionScreenState extends State<TransactionScreen> {
 
   _Mode _mode = _Mode.manual;
   _ScanState _scan = _ScanState.idle;
+  String? _scanError;
   DateTime _date = DateTime.now();
   Kategori _kategori = Kategori.sekunder;
   bool _categoryEdited = false;
@@ -140,13 +143,48 @@ class _TransactionScreenState extends State<TransactionScreen> {
     _showSnack('Transaksi tersimpan.');
   }
 
-  Future<void> _startScan({bool blurry = false}) async {
-    setState(() => _scan = _ScanState.scanning);
+  Future<void> _startScan({bool blurry = false, bool fromGallery = false}) async {
+    if (!ApiClient.instance.isRemote) {
+      await _runScan(
+        (blurry ? const DummyReceiptService(blurry: true) : ReceiptService.instance)
+            .scan,
+      );
+      return;
+    }
+    if (blurry) {
+      await _runScan(() async => (await ReceiptRepository.instance.scanDemo()).items);
+      return;
+    }
+
+    ReceiptPhoto? picked;
     try {
-      final service = blurry
-          ? const DummyReceiptService(blurry: true)
-          : ReceiptService.instance;
-      final List<ReceiptItem> items = await service.scan();
+      picked = fromGallery
+          ? await ReceiptRepository.instance.pickGalleryPhoto()
+          : await ReceiptRepository.instance.pickPhoto();
+    } catch (_) {
+      if (!mounted) return;
+      final message = kIsWeb
+          ? 'File foto tidak dapat dipilih. Coba lagi atau pakai input manual.'
+          : fromGallery
+              ? 'Galeri tidak dapat dibuka. Periksa izin galeri atau pakai input manual.'
+              : 'Kamera tidak dapat dibuka. Periksa izin kamera atau pakai input manual.';
+      _showSnack(message);
+      return;
+    }
+    if (picked == null || !mounted) return;
+    final photo = picked;
+    await _runScan(
+      () async => (await ReceiptRepository.instance.scanPhoto(photo)).items,
+    );
+  }
+
+  Future<void> _runScan(Future<List<ReceiptItem>> Function() scan) async {
+    setState(() {
+      _scan = _ScanState.scanning;
+      _scanError = null;
+    });
+    try {
+      final List<ReceiptItem> items = await scan();
       if (!mounted) return;
       setState(() => _scan = _ScanState.idle);
 
@@ -161,9 +199,24 @@ class _TransactionScreenState extends State<TransactionScreen> {
       } else if (result.manual) {
         setState(() => _mode = _Mode.manual);
       }
+    } on ReceiptUnreadable {
+      if (!mounted) return;
+      setState(() {
+        _scan = _ScanState.failed;
+        _scanError = null;
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _scan = _ScanState.failed;
+        _scanError = e.message;
+      });
     } catch (_) {
       if (!mounted) return;
-      setState(() => _scan = _ScanState.failed);
+      setState(() {
+        _scan = _ScanState.failed;
+        _scanError = 'Terjadi kesalahan saat membaca struk. Coba lagi.';
+      });
     }
   }
 
@@ -255,20 +308,25 @@ class _TransactionScreenState extends State<TransactionScreen> {
                   ? const [BoxShadow(color: Color(0x1A000000), blurRadius: 8, offset: Offset(0, 3))]
                   : null,
             ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(icon, size: 18, color: selected ? AppColors.accentDeep : AppColors.body),
-                const SizedBox(width: 6),
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w700,
-                    color: selected ? AppColors.accentDeep : AppColors.body,
-                  ),
+            child: Center(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(icon, size: 18, color: selected ? AppColors.accentDeep : AppColors.body),
+                    const SizedBox(width: 6),
+                    Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                        color: selected ? AppColors.accentDeep : AppColors.body,
+                      ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
         ),
@@ -370,12 +428,15 @@ class _TransactionScreenState extends State<TransactionScreen> {
 
   Widget _buildScan() {
     final scanning = _scan == _ScanState.scanning;
+    final remote = ApiClient.instance.isRemote;
+    final uploadOnly = kIsWeb;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (_scan == _ScanState.failed) ...[
-          const ErrorBanner(
-            message: 'Struk tidak terbaca. Pastikan foto jelas dan cukup terang.',
+          ErrorBanner(
+            message:
+                _scanError ?? 'Struk tidak terbaca. Pastikan foto jelas dan cukup terang.',
           ),
           const SizedBox(height: 12),
           Row(
@@ -418,7 +479,13 @@ class _TransactionScreenState extends State<TransactionScreen> {
                   color: AppColors.softFill,
                   borderRadius: BorderRadius.circular(24),
                 ),
-                child: const Icon(Icons.receipt_long_outlined, size: 36, color: AppColors.accentDeep),
+                child: Icon(
+                  uploadOnly
+                      ? Icons.upload_file_outlined
+                      : Icons.receipt_long_outlined,
+                  size: 36,
+                  color: AppColors.accentDeep,
+                ),
               ),
               const SizedBox(height: 14),
               const Text(
@@ -426,29 +493,44 @@ class _TransactionScreenState extends State<TransactionScreen> {
                 style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: AppColors.ink),
               ),
               const SizedBox(height: 6),
-              const Text(
-                'Arahkan kamera ke struk. Barang, harga, dan kategori dibaca otomatis, lalu kamu periksa sebelum menyimpan.',
+              Text(
+                uploadOnly
+                    ? 'Pilih file foto struk dari perangkat. Barang, harga, dan kategori dibaca otomatis, lalu kamu periksa sebelum menyimpan.'
+                    : 'Ambil foto struk dengan kamera atau pilih dari galeri. Barang, harga, dan kategori dibaca otomatis, lalu kamu periksa sebelum menyimpan.',
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 14, height: 1.5, color: AppColors.body),
+                style: const TextStyle(fontSize: 14, height: 1.5, color: AppColors.body),
               ),
               const SizedBox(height: 18),
               GradientButton(
-                label: 'Ambil Foto Struk',
+                label: uploadOnly ? 'Unggah Foto Struk' : 'Ambil Foto Struk',
                 isLoading: scanning,
                 onPressed: () => _startScan(),
               ),
+              if (remote && !uploadOnly) ...[
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: scanning ? null : () => _startScan(fromGallery: true),
+                  style: _outlined(),
+                  icon: const Icon(Icons.photo_library_outlined, size: 20),
+                  label: const Text('Pilih dari Galeri'),
+                ),
+              ],
               const SizedBox(height: 6),
               TextButton(
                 onPressed: scanning ? null : () => _startScan(blurry: true),
-                child: const Text('Coba struk buram (contoh)'),
+                child: Text(
+                  remote ? 'Coba contoh struk (demo)' : 'Coba struk buram (contoh)',
+                ),
               ),
             ],
           ),
         ),
         const SizedBox(height: 12),
-        const Text(
-          'Kamera dan pembacaan struk (OCR) menyusul. Saat ini memakai contoh struk minimarket.',
-          style: TextStyle(fontSize: 12.5, height: 1.5, color: AppColors.muted),
+        Text(
+          remote
+              ? 'Foto struk diproses layanan OCR FinFamily. Jika layanan OCR belum aktif, gunakan contoh struk demo.'
+              : 'Kamera dan pembacaan struk (OCR) menyusul. Saat ini memakai contoh struk minimarket.',
+          style: const TextStyle(fontSize: 12.5, height: 1.5, color: AppColors.muted),
         ),
       ],
     );
