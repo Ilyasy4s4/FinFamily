@@ -155,7 +155,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.card,
         borderRadius: BorderRadius.circular(26),
         border: Border.all(color: AppColors.fieldBorder),
       ),
@@ -201,7 +201,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 18, 20, 14),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.card,
         borderRadius: BorderRadius.circular(26),
         border: Border.all(color: AppColors.fieldBorder),
       ),

@@ -96,7 +96,7 @@ class _AppTextFieldState extends State<AppTextField> {
               color: AppColors.hint,
             ),
             filled: true,
-            fillColor: Colors.white,
+            fillColor: AppColors.card,
             isDense: true,
             contentPadding: EdgeInsets.fromLTRB(hasPrefix ? 0 : 20, 15, 20, 15),
             prefixIcon: hasPrefix

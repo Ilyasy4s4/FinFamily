@@ -55,7 +55,7 @@ class _CategoryChip extends StatelessWidget {
       child: Container(
         height: 46,
         decoration: BoxDecoration(
-          color: selected ? AppColors.softFill : Colors.white,
+          color: selected ? AppColors.softFill : AppColors.card,
           borderRadius: BorderRadius.circular(22),
           border: Border.all(
             color: selected ? AppColors.primary : AppColors.fieldBorder,

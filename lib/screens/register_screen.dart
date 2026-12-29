@@ -121,7 +121,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       body: Stack(
         fit: StackFit.expand,
         children: [
-          const Positioned.fill(child: AppBackground()),
+          const Positioned.fill(child: AppBackground(illustrated: true)),
           SafeArea(
             child: SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(26, 8, 26, 32),

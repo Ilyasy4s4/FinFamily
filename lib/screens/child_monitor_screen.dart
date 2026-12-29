@@ -183,7 +183,7 @@ class _ChildMonitorScreenState extends State<ChildMonitorScreen> {
             Container(
               padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: AppColors.card,
                 borderRadius: BorderRadius.circular(26),
                 border: Border.all(color: AppColors.fieldBorder),
               ),

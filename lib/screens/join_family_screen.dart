@@ -258,7 +258,7 @@ class _JoinFamilyScreenState extends State<JoinFamilyScreen> {
                       Container(
                         padding: const EdgeInsets.all(20),
                         decoration: BoxDecoration(
-                          color: Colors.white,
+                          color: AppColors.card,
                           borderRadius: BorderRadius.circular(26),
                           border: Border.all(color: AppColors.fieldBorder),
                         ),
@@ -377,7 +377,7 @@ class _JoinFamilyScreenState extends State<JoinFamilyScreen> {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.card,
         borderRadius: BorderRadius.circular(26),
         border: Border.all(color: AppColors.primary, width: 1.6),
       ),

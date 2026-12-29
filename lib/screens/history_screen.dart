@@ -42,7 +42,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        backgroundColor: Colors.white,
+        backgroundColor: AppColors.card,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
         title: const Text(
           'Hapus transaksi?',
@@ -87,7 +87,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
         selected: isSelected,
         onSelected: (_) => setState(() => _filter = value),
         showCheckmark: false,
-        backgroundColor: Colors.white,
+        backgroundColor: AppColors.card,
         selectedColor: AppColors.softFill,
         side: BorderSide(
           color: isSelected ? AppColors.primary : AppColors.fieldBorder,

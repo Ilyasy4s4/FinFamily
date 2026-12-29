@@ -195,7 +195,7 @@ class _ReceiptConfirmScreenState extends State<ReceiptConfirmScreen> {
                       const SizedBox(height: 14),
                       Container(
                         decoration: BoxDecoration(
-                          color: Colors.white,
+                          color: AppColors.card,
                           borderRadius: BorderRadius.circular(24),
                           border: Border.all(color: AppColors.fieldBorder),
                         ),

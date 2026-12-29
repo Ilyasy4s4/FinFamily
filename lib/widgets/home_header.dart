@@ -97,7 +97,7 @@ class HomeHeader extends StatelessWidget {
         const SizedBox(width: 8),
         PopupMenuButton<String>(
           tooltip: 'Menu',
-          color: Colors.white,
+          color: AppColors.card,
           offset: const Offset(0, 48),
           onSelected: onMenuSelected,
           itemBuilder: (_) => menuItems,
@@ -105,14 +105,22 @@ class HomeHeader extends StatelessWidget {
             width: 44,
             height: 44,
             alignment: Alignment.center,
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
               shape: BoxShape.circle,
               gradient: AppColors.logoGradient,
+              border: Border.all(color: Colors.white, width: 2.5),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x26C2410C),
+                  blurRadius: 10,
+                  offset: Offset(0, 4),
+                ),
+              ],
             ),
             child: Text(
               initial,
               style: const TextStyle(
-                fontSize: 18,
+                fontSize: 17,
                 fontWeight: FontWeight.w800,
                 color: Colors.white,
               ),
@@ -135,7 +143,7 @@ class _BellButton extends StatelessWidget {
     return Tooltip(
       message: unread > 0 ? 'Notifikasi ($unread belum dibaca)' : 'Notifikasi',
       child: Material(
-        color: Colors.white,
+        color: AppColors.card,
         shape: const CircleBorder(side: BorderSide(color: AppColors.fieldBorder)),
         child: InkWell(
           onTap: onTap,

@@ -153,7 +153,7 @@ class PlanScreen extends StatelessWidget {
                           Container(
                             padding: const EdgeInsets.all(20),
                             decoration: BoxDecoration(
-                              color: Colors.white,
+                              color: AppColors.card,
                               borderRadius: BorderRadius.circular(22),
                               border: Border.all(color: AppColors.fieldBorder),
                             ),
@@ -490,7 +490,7 @@ class _PlanCard extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.fromLTRB(20, 18, 20, 14),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: AppColors.card,
           borderRadius: BorderRadius.circular(24),
           border: Border.all(color: AppColors.fieldBorder),
         ),
@@ -809,7 +809,7 @@ class _PlanDetail extends StatelessWidget {
                         margin: const EdgeInsets.only(bottom: 8),
                         padding: const EdgeInsets.fromLTRB(14, 10, 4, 10),
                         decoration: BoxDecoration(
-                          color: Colors.white,
+                          color: AppColors.card,
                           borderRadius: BorderRadius.circular(16),
                           border: Border.all(color: AppColors.fieldBorder),
                         ),

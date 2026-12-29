@@ -265,16 +265,16 @@ class _TransactionScreenState extends State<TransactionScreen> {
                             ],
                           ),
                         ),
-                        IconButton(
-                          onPressed: () => Navigator.of(context).push(
+                        _HeaderIconButton(
+                          tooltip: 'Riwayat transaksi',
+                          icon: Icons.history_rounded,
+                          onTap: () => Navigator.of(context).push(
                             MaterialPageRoute<void>(
                               builder: (_) => HistoryScreen(
                                 memberEmail: Session.role == FamilyRole.anak ? Session.email : null,
                               ),
                             ),
                           ),
-                          tooltip: 'Riwayat transaksi',
-                          icon: const Icon(Icons.history_rounded, color: AppColors.accentDeep),
                         ),
                       ],
                     ),
@@ -302,7 +302,7 @@ class _TransactionScreenState extends State<TransactionScreen> {
           child: Container(
             height: 46,
             decoration: BoxDecoration(
-              color: selected ? Colors.white : Colors.transparent,
+              color: selected ? AppColors.card : Colors.transparent,
               borderRadius: BorderRadius.circular(20),
               boxShadow: selected
                   ? const [BoxShadow(color: Color(0x1A000000), blurRadius: 8, offset: Offset(0, 3))]
@@ -466,7 +466,7 @@ class _TransactionScreenState extends State<TransactionScreen> {
         Container(
           padding: const EdgeInsets.all(22),
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: AppColors.card,
             borderRadius: BorderRadius.circular(26),
             border: Border.all(color: AppColors.fieldBorder),
           ),
@@ -543,4 +543,39 @@ class _TransactionScreenState extends State<TransactionScreen> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
         textStyle: const TextStyle(fontWeight: FontWeight.w700),
       );
+}
+
+/// Tombol ikon bulat putih di header, serasi dengan lonceng notifikasi dan
+/// avatar di [HomeHeader] serta tetap terbaca di atas latar berpita.
+class _HeaderIconButton extends StatelessWidget {
+  const _HeaderIconButton({
+    required this.tooltip,
+    required this.icon,
+    required this.onTap,
+  });
+
+  final String tooltip;
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: AppColors.surface,
+        shape: const CircleBorder(side: BorderSide(color: AppColors.fieldBorder)),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          customBorder: const CircleBorder(),
+          child: SizedBox(
+            width: 44,
+            height: 44,
+            child: Icon(icon, size: 22, color: AppColors.accentDeep),
+          ),
+        ),
+      ),
+    );
+  }
 }

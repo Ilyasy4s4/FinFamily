@@ -14,7 +14,8 @@ extension IncomeSourceX on IncomeSource {
 /// Satu pemasukan yang benar-benar diterima.
 ///
 /// [spendingAllocation] adalah porsi yang boleh menambah batas belanja.
-/// Sisanya dianggap surplus/tabungan, supaya pemasukan tidak langsung habis.
+/// Bawaannya seluruh [amount] (pemasukan langsung menambah saldo); sisanya
+/// dianggap surplus/tabungan bila pengguna menyisihkan sebagian.
 class IncomeEntry {
   const IncomeEntry({
     required this.id,

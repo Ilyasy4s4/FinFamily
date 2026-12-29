@@ -6,12 +6,12 @@ import '../theme/app_colors.dart';
 import '../utils/auth_error_messages.dart';
 import '../utils/auth_navigation.dart';
 import '../utils/validators.dart';
+import '../widgets/app_background.dart';
 import '../widgets/app_text_field.dart';
 import '../widgets/brand_logo.dart';
 import '../widgets/error_banner.dart';
 import '../widgets/gradient_button.dart';
 import '../widgets/google_sign_in_button.dart';
-import '../widgets/login_background.dart';
 import 'register_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -140,7 +140,7 @@ class _LoginScreenState extends State<LoginScreen> {
         body: Stack(
           fit: StackFit.expand,
           children: [
-            const Positioned.fill(child: LoginBackground()),
+            const Positioned.fill(child: AppBackground(illustrated: true)),
             SafeArea(
               child: LayoutBuilder(
                 builder: (context, constraints) {

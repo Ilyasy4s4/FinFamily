@@ -13,7 +13,8 @@ import '../widgets/app_text_field.dart';
 import '../widgets/gradient_button.dart';
 
 /// Mencatat pemasukan tambahan, misalnya hasil freelance.
-/// Pengguna memilih berapa porsi yang boleh menambah batas belanja.
+/// Bawaannya seluruh nominal menambah batas belanja (sisa uang bebas
+/// belanja); pengguna bisa menyisihkan sebagian untuk tabungan.
 class IncomeScreen extends StatefulWidget {
   const IncomeScreen({super.key});
 
@@ -28,7 +29,7 @@ class _IncomeScreenState extends State<IncomeScreen> {
   final _formatter = RupiahInputFormatter();
 
   IncomeSource _source = IncomeSource.freelance;
-  int _spendingPercent = 30;
+  int _spendingPercent = 100;
   bool _saving = false;
 
   @override
@@ -144,7 +145,7 @@ class _IncomeScreenState extends State<IncomeScreen> {
                       ),
                       const SizedBox(height: 4),
                       const Text(
-                        'Pemasukan tambahan tidak otomatis menaikkan batas belanja. Pilih porsi yang aman.',
+                        'Pemasukan tambahan langsung menambah sisa uang bebas belanja. Kalau mau, sisihkan sebagian untuk tabungan.',
                         style: TextStyle(
                           fontSize: 14.5,
                           height: 1.5,
@@ -239,7 +240,7 @@ class _IncomeScreenState extends State<IncomeScreen> {
                         Container(
                           padding: const EdgeInsets.all(18),
                           decoration: BoxDecoration(
-                            color: Colors.white,
+                            color: AppColors.card,
                             borderRadius: BorderRadius.circular(22),
                             border: Border.all(color: AppColors.fieldBorder),
                           ),
@@ -282,7 +283,7 @@ class _IncomeScreenState extends State<IncomeScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text(
-            'Atur porsi pemasukan',
+            'Atur porsi belanja',
             style: TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w700,
@@ -291,7 +292,7 @@ class _IncomeScreenState extends State<IncomeScreen> {
           ),
           const SizedBox(height: 4),
           const Text(
-            'Sisanya masuk ke surplus/tabungan, bukan ke batas belanja.',
+            'Bawaan 100%: seluruh pemasukan menambah batas belanja. Geser untuk menyisihkan sebagian ke tabungan.',
             style: TextStyle(
               fontSize: 12.5,
               height: 1.45,
@@ -332,7 +333,10 @@ class _IncomeScreenState extends State<IncomeScreen> {
           Text(
             amount <= 0
                 ? 'Isi nominal untuk melihat pembagian.'
-                : 'Batas belanja bertambah ${formatRupiah(spending)}.',
+                : surplus <= 0
+                ? 'Seluruh pemasukan menambah batas belanja.'
+                : 'Batas belanja bertambah ${formatRupiah(spending)}; '
+                      '${formatRupiah(surplus)} disisihkan ke tabungan.',
             style: const TextStyle(
               fontSize: 12.5,
               fontWeight: FontWeight.w600,
@@ -364,7 +368,7 @@ class _SourceChip extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
         decoration: BoxDecoration(
-          color: selected ? AppColors.softFill : Colors.white,
+          color: selected ? AppColors.softFill : AppColors.card,
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
             color: selected ? AppColors.primary : AppColors.fieldBorder,
@@ -400,7 +404,7 @@ class _AllocationTile extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(13),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.card,
         borderRadius: BorderRadius.circular(18),
       ),
       child: Column(
@@ -439,7 +443,7 @@ class _IncomeTile extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.card,
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: AppColors.fieldBorder),
       ),

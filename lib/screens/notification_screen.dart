@@ -325,7 +325,7 @@ class _NotificationTile extends StatelessWidget {
     };
 
     return Material(
-      color: Colors.white,
+      color: AppColors.card,
       borderRadius: BorderRadius.circular(22),
       child: InkWell(
         onTap: onTap,

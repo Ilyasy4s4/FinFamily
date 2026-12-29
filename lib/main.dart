@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'api/api_client.dart';
 import 'data/auth_repository.dart';
@@ -11,6 +12,17 @@ final navigatorKey = GlobalKey<NavigatorState>();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Status bar transparan dengan ikon gelap + navigation bar krem di semua
+  // layar, senada dengan latar khas FinFamily.
+  SystemChrome.setSystemUIOverlayStyle(
+    const SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: Brightness.dark,
+      statusBarBrightness: Brightness.light,
+      systemNavigationBarColor: AppColors.background,
+      systemNavigationBarIconBrightness: Brightness.dark,
+    ),
+  );
   final api = ApiClient.instance;
   await api.init();
   api.onUnauthorized = () async {
@@ -48,7 +60,7 @@ class FinFamilyApp extends StatelessWidget {
             .copyWith(
               primary: AppColors.primary,
               onPrimary: Colors.white,
-              surface: Colors.white,
+              surface: AppColors.card,
             ),
         textSelectionTheme: TextSelectionThemeData(
           cursorColor: AppColors.primary,

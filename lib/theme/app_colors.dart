@@ -3,7 +3,10 @@ import 'package:flutter/material.dart';
 /// Central palette for the FinFamily look & feel.
 abstract final class AppColors {
   static const background = Color(0xFFFFF9F2);
-  static const card = Colors.white;
+
+  /// Permukaan kartu: putih hangat, bukan putih murni, supaya menyatu dengan
+  /// latar krem. Putih murni tetap dipakai untuk teks/ikon di atas oranye.
+  static const card = Color(0xFFFFFCF8);
 
   static const primary = Color(0xFFF97316);
   static const primaryDeep = Color(0xFFEE6A0A);
@@ -39,5 +42,32 @@ abstract final class AppColors {
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
     colors: [Color(0xFFFBA23F), Color(0xFFEE6A0A)],
+  );
+
+  // ===== Palet latar bergaya halaman Login (lihat AppBackground) =====
+  // Dipakai bersama oleh semua layar supaya bahasa visualnya seragam.
+  static const surface = Color(0xFFFFFDF9); // nav bar & permukaan hangat
+  static const backdropWash = Color(0xFFFCE7D0); // sapuan peach pita kanan atas
+  static const backdropAccent = Color(0xFFF8AE68); // kotak kecil aksen
+  static const backdropBubble = Color(0xFFFBE4CD); // gelembung kanan
+  static const backdropBubbleSoft = Color(0xFFFDEEE0); // gelembung kiri
+  static const backdropSky = Color(0xFFFCE9D6); // langit peach bawah
+  static const backdropSun = Color(0xFFFBE2C8); // matahari lembut
+  static const backdropCreamWave = Color(0xFFFDE2C8); // ombak krem
+  static const backdropHouseLine = Color(0xFFF9D6B2); // garis rumah
+  static const backdropFamily = Color(0xFFFFF8F0); // siluet keluarga
+
+  /// Pita oranye di sudut kanan atas (login → layar lain).
+  static const ribbonGradient = LinearGradient(
+    begin: Alignment.topRight,
+    end: Alignment.bottomLeft,
+    colors: [Color(0xFFF5871F), Color(0xFFF9AE63)],
+  );
+
+  /// Ombak oranye di sudut kiri bawah.
+  static const waveGradient = LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [Color(0xFFFBBE83), Color(0xFFF4761A)],
   );
 }

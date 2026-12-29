@@ -11,12 +11,15 @@ import '../theme/status_style.dart';
 import '../utils/date_labels.dart';
 import '../utils/rupiah.dart';
 import '../widgets/app_background.dart';
+import '../widgets/assistant_entry_card.dart';
 import '../widgets/balance_hero_card.dart';
 import '../widgets/home_header.dart';
 import '../widgets/quick_action_card.dart';
 import '../widgets/transaction_tile.dart';
+import 'chat_screen.dart';
 import 'history_screen.dart';
 import 'login_screen.dart';
+import 'settings_screen.dart';
 
 /// Beranda untuk peran Anak: hanya jatah dan transaksi pribadi,
 /// tanpa penghasilan dan aset keluarga (ROL_010, ROL_020).
@@ -38,10 +41,32 @@ class ChildHomeScreen extends StatelessWidget {
     );
   }
 
+  void _openSettings(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const SettingsScreen()),
+    );
+  }
+
+  void _openAssistant(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const ChatScreen()),
+    );
+  }
+
+  void _onMenu(BuildContext context, String value) {
+    switch (value) {
+      case 'pengaturan':
+        _openSettings(context);
+      case 'keluar':
+        _logout(context);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: Listenable.merge([
+        AuthRepository.instance,
         TransactionRepository.instance,
         FamilyRepository.instance,
       ]),
@@ -143,13 +168,15 @@ class ChildHomeScreen extends StatelessWidget {
                       initial: first.isEmpty ? 'A' : first[0].toUpperCase(),
                       menuItems: const <PopupMenuEntry<String>>[
                         PopupMenuItem<String>(
+                          value: 'pengaturan',
+                          child: Text('Pengaturan'),
+                        ),
+                        PopupMenuItem<String>(
                           value: 'keluar',
                           child: Text('Keluar'),
                         ),
                       ],
-                      onMenuSelected: (value) {
-                        if (value == 'keluar') _logout(context);
-                      },
+                      onMenuSelected: (value) => _onMenu(context, value),
                     ),
                     const SizedBox(height: 18),
                     BalanceHeroCard(
@@ -214,6 +241,10 @@ class ChildHomeScreen extends StatelessWidget {
                         ],
                       ),
                     ),
+                    const SizedBox(height: 12),
+                    AssistantEntryCard(
+                      onTap: () => _openAssistant(context),
+                    ),
                     const SizedBox(height: 22),
                     Row(
                       children: [
@@ -248,7 +279,7 @@ class ChildHomeScreen extends StatelessWidget {
                       Container(
                         padding: const EdgeInsets.all(20),
                         decoration: BoxDecoration(
-                          color: Colors.white,
+                          color: AppColors.card,
                           borderRadius: BorderRadius.circular(22),
                           border: Border.all(color: AppColors.fieldBorder),
                         ),

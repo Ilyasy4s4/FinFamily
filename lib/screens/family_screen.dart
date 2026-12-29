@@ -146,7 +146,7 @@ class _FamilyScreenState extends State<FamilyScreen> {
     final role = await showDialog<FamilyRole>(
       context: context,
       builder: (dialogContext) => SimpleDialog(
-        backgroundColor: Colors.white,
+        backgroundColor: AppColors.card,
         title: const Text('Ubah peran'),
         children: [
           SimpleDialogOption(
@@ -180,7 +180,7 @@ class _FamilyScreenState extends State<FamilyScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        backgroundColor: Colors.white,
+        backgroundColor: AppColors.card,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
         title: const Text('Hapus anggota?'),
         content: Text('$name akan keluar dari keluarga dan kembali ke ruang pribadinya.'),
@@ -214,7 +214,7 @@ class _FamilyScreenState extends State<FamilyScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        backgroundColor: Colors.white,
+        backgroundColor: AppColors.card,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
         title: const Text('Keluar dari keluarga?'),
         content: const Text(
@@ -332,7 +332,7 @@ class _FamilyScreenState extends State<FamilyScreen> {
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                           decoration: BoxDecoration(
-                            color: Colors.white,
+                            color: AppColors.card,
                             borderRadius: BorderRadius.circular(26),
                             border: Border.all(color: AppColors.fieldBorder),
                           ),
@@ -381,7 +381,7 @@ class _FamilyScreenState extends State<FamilyScreen> {
                         Container(
                           padding: const EdgeInsets.all(20),
                           decoration: BoxDecoration(
-                            color: Colors.white,
+                            color: AppColors.card,
                             borderRadius: BorderRadius.circular(26),
                             border: Border.all(color: AppColors.fieldBorder),
                           ),
@@ -445,7 +445,7 @@ class _FamilyScreenState extends State<FamilyScreen> {
                           child: Container(
                             padding: const EdgeInsets.all(18),
                             decoration: BoxDecoration(
-                              color: Colors.white,
+                              color: AppColors.card,
                               borderRadius: BorderRadius.circular(24),
                               border: Border.all(color: AppColors.fieldBorder),
                             ),
@@ -533,7 +533,7 @@ class _MemberTile extends StatelessWidget {
             PopupMenuButton<_MemberAction>(
               icon: const Icon(Icons.more_vert, color: AppColors.body),
               tooltip: 'Kelola anggota',
-              color: Colors.white,
+              color: AppColors.card,
               onSelected: onAction,
               itemBuilder: (_) => [
                 if (role == FamilyRole.anak) ...const [
@@ -598,7 +598,7 @@ class _InviteSheetState extends State<_InviteSheet> {
       child: Container(
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: selected ? AppColors.softFill : Colors.white,
+          color: selected ? AppColors.softFill : AppColors.card,
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
             color: selected ? AppColors.primary : AppColors.fieldBorder,
@@ -902,7 +902,7 @@ class _InviteListSheetState extends State<_InviteListSheet> {
                       return Container(
                         padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
-                          color: active ? AppColors.softFill : Colors.white,
+                          color: active ? AppColors.softFill : AppColors.card,
                           borderRadius: BorderRadius.circular(20),
                           border: Border.all(color: AppColors.fieldBorder),
                         ),
@@ -997,7 +997,7 @@ class _JatahDialogState extends State<_JatahDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.card,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
       title: const Text('Atur jatah bulanan'),
       content: Form(

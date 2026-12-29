@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
+
 import '../api/api_client.dart';
 import '../api/json_utils.dart';
 import '../services/google_auth_service.dart';
@@ -53,6 +55,42 @@ class AppUser {
   bool isInFamily;
   final Map<String, bool> permissions;
 
+  AppUser copyWith({
+    String? name,
+    String? password,
+    bool? setupDone,
+    String? role,
+    String? familyId,
+    String? familyName,
+    String? spaceId,
+    String? spaceOwnerName,
+    String? ownFamilyId,
+    String? ownSpaceId,
+    int? allowance,
+    bool? isOwner,
+    bool? isInFamily,
+    Map<String, bool>? permissions,
+  }) {
+    return AppUser(
+      id: id,
+      name: name ?? this.name,
+      email: email,
+      password: password ?? this.password,
+      setupDone: setupDone ?? this.setupDone,
+      role: role ?? this.role,
+      familyId: familyId ?? this.familyId,
+      familyName: familyName ?? this.familyName,
+      spaceId: spaceId ?? this.spaceId,
+      spaceOwnerName: spaceOwnerName ?? this.spaceOwnerName,
+      ownFamilyId: ownFamilyId ?? this.ownFamilyId,
+      ownSpaceId: ownSpaceId ?? this.ownSpaceId,
+      allowance: allowance ?? this.allowance,
+      isOwner: isOwner ?? this.isOwner,
+      isInFamily: isInFamily ?? this.isInFamily,
+      permissions: permissions ?? this.permissions,
+    );
+  }
+
   factory AppUser.fromJson(Map<String, dynamic> json) {
     final permissions = <String, bool>{};
     final rawPermissions = json['permissions'];
@@ -82,7 +120,9 @@ class AppUser {
   }
 }
 
-class AuthRepository {
+/// Menyimpan sesi aktif dan memberi tahu pendengar (mis. Beranda/Pengaturan)
+/// saat pengguna masuk, keluar, atau memperbarui profil.
+class AuthRepository extends ChangeNotifier {
   AuthRepository._() {
     _seedFixture();
   }
@@ -173,6 +213,14 @@ class AuthRepository {
     _seedFixture();
     ApiClient.instance.setTokenSync(null);
     ApiClient.instance.fixtureMode = true;
+    notifyListeners();
+  }
+
+  /// Mengganti objek pengguna di daftar fixture sekaligus sesi aktif.
+  void _replaceUser(AppUser old, AppUser updated) {
+    final index = _users.indexOf(old);
+    if (index >= 0) _users[index] = updated;
+    currentUser = updated;
   }
 
   /// Menyimpan nama tampilan untuk email tertentu (dari keluarga/anggota).
@@ -267,6 +315,7 @@ class AuthRepository {
       for (final user in _users) {
         if (user.email == key && user.password == password) {
           currentUser = user;
+          notifyListeners();
           return Future.value(user);
         }
       }
@@ -308,6 +357,7 @@ class AuthRepository {
       await clearSession();
       rethrow;
     }
+    notifyListeners();
     return currentUser;
   }
 
@@ -342,6 +392,7 @@ class AuthRepository {
       rememberName(user.email, user.name);
       AppSync.clearAll();
       await AppSync.hydrateFromServer();
+      notifyListeners();
       return currentUser;
     } catch (_) {
       await clearSession();
@@ -356,6 +407,7 @@ class AuthRepository {
     final user = AppUser.fromJson(asMap(data));
     currentUser = user;
     rememberName(user.email, user.name);
+    notifyListeners();
     return user;
   }
 
@@ -364,6 +416,7 @@ class AuthRepository {
     final user = AppUser.fromJson(json);
     currentUser = user;
     rememberName(user.email, user.name);
+    notifyListeners();
   }
 
   /// Sinkronisasi data keanggotaan di mode fixture.
@@ -394,37 +447,24 @@ class AuthRepository {
         break;
       }
     }
+    notifyListeners();
   }
 
   Future<void> updateProfile(String name) async {
+    final cleanName = name.trim();
     if (!ApiClient.instance.isRemote) {
-      if (currentUser != null) {
-        final old = currentUser!;
-        currentUser = AppUser(
-          id: old.id,
-          name: name.trim(),
-          email: old.email,
-          password: old.password,
-          setupDone: old.setupDone,
-          role: old.role,
-          familyId: old.familyId,
-          familyName: old.familyName,
-          spaceId: old.spaceId,
-          spaceOwnerName: old.spaceOwnerName,
-          ownFamilyId: old.ownFamilyId,
-          ownSpaceId: old.ownSpaceId,
-          allowance: old.allowance,
-          isOwner: old.isOwner,
-          isInFamily: old.isInFamily,
-          permissions: old.permissions,
-        );
-        rememberName(old.email, name);
+      final old = currentUser;
+      if (old != null) {
+        final updated = old.copyWith(name: cleanName);
+        _replaceUser(old, updated);
+        rememberName(old.email, cleanName);
+        notifyListeners();
       }
       return;
     }
     final data = await ApiClient.instance.patch(
       '/auth/me',
-      body: {'name': name.trim()},
+      body: {'name': cleanName},
     );
     adoptUser(asMap(data));
   }
@@ -433,10 +473,30 @@ class AuthRepository {
     required String currentPassword,
     required String newPassword,
   }) async {
-    if (!ApiClient.instance.isRemote) return;
+    if (!ApiClient.instance.isRemote) {
+      final user = currentUser;
+      if (user == null) {
+        throw const ApiException('Sesi tidak valid.', statusCode: 401);
+      }
+      if (user.password != currentPassword) {
+        throw const ApiException('Password saat ini salah', statusCode: 401);
+      }
+      if (currentPassword == newPassword) {
+        throw const ApiException(
+          'Password baru tidak boleh sama dengan password saat ini',
+          statusCode: 409,
+        );
+      }
+      _replaceUser(user, user.copyWith(password: newPassword));
+      notifyListeners();
+      return;
+    }
     await ApiClient.instance.post(
       '/auth/change-password',
       body: {'currentPassword': currentPassword, 'newPassword': newPassword},
+      // 401 di sini berarti password saat ini salah, bukan sesi kedaluwarsa:
+      // jangan paksa pengguna keluar.
+      sessionGuard: false,
     );
   }
 
@@ -445,6 +505,7 @@ class AuthRepository {
     currentUser = null;
     await ApiClient.instance.setToken(null);
     AppSync.clearAll();
+    notifyListeners();
   }
 
   /// Logout eksplisit: bersihkan sesi lokal, keluar dari Google, dan beri tahu
@@ -463,5 +524,6 @@ class AuthRepository {
     } catch (_) {
       // Logout lokal tetap berhasil walau SDK Google gagal.
     }
+    notifyListeners();
   }
 }

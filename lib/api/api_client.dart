@@ -167,6 +167,7 @@ class ApiClient {
   Future<dynamic> _handleResponse(
     http.Response response, {
     required bool auth,
+    bool sessionGuard = true,
   }) async {
     final decoded = _decodeBody(response.body);
     final status = response.statusCode;
@@ -183,7 +184,7 @@ class ApiClient {
       return decoded;
     }
 
-    if (status == 401 && auth && _token != null) {
+    if (status == 401 && auth && sessionGuard && _token != null) {
       await _handleUnauthorized();
     }
     throw ApiException(_errorMessage(decoded, status), statusCode: status);
@@ -206,12 +207,15 @@ class ApiClient {
     }
   }
 
+  /// [sessionGuard] = false menonaktifkan logout otomatis saat respons 401
+  /// (mis. endpoint yang memakai 401 untuk "password saat ini salah").
   Future<dynamic> request(
     String method,
     String path, {
     Map<String, dynamic>? query,
     Object? body,
     bool auth = true,
+    bool sessionGuard = true,
   }) async {
     final uri = _uri(path, query);
     final headers = _headers(auth: auth);
@@ -227,7 +231,7 @@ class ApiClient {
         _ => Future.error(ArgumentError('Method tidak didukung: $method')),
       };
     });
-    return _handleResponse(response, auth: auth);
+    return _handleResponse(response, auth: auth, sessionGuard: sessionGuard);
   }
 
   /// Kirim `multipart/form-data` berisi satu file (mis. foto struk) dan field
@@ -278,8 +282,18 @@ class ApiClient {
   Future<dynamic> get(String path, {Map<String, dynamic>? query, bool auth = true}) =>
       request('GET', path, query: query, auth: auth);
 
-  Future<dynamic> post(String path, {Object? body, bool auth = true}) =>
-      request('POST', path, body: body, auth: auth);
+  Future<dynamic> post(
+    String path, {
+    Object? body,
+    bool auth = true,
+    bool sessionGuard = true,
+  }) => request(
+    'POST',
+    path,
+    body: body,
+    auth: auth,
+    sessionGuard: sessionGuard,
+  );
 
   Future<dynamic> put(String path, {Object? body, bool auth = true}) =>
       request('PUT', path, body: body, auth: auth);
