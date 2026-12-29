@@ -1,14 +1,16 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../api/api_client.dart';
-import '../data/app_sync.dart';
+import '../api/chat_agent_client.dart';
 import '../data/auth_repository.dart';
 import '../data/family_repository.dart';
 import '../data/session.dart';
 import '../models/chat_message.dart';
-import '../models/income_entry.dart';
 import '../models/transaction.dart';
 import '../services/chat_assistant.dart';
+import '../services/chat_backend.dart';
 import '../theme/app_colors.dart';
 import '../utils/rupiah.dart';
 import '../widgets/app_background.dart';
@@ -16,19 +18,27 @@ import '../widgets/app_background.dart';
 /// Layar Asisten FinFamily.
 ///
 /// Desain mengikuti alur notebook RAG FinFamily:
-/// - jawaban angka memakai kartu data yang dihitung dari data akun,
+/// - jawaban angka memakai kartu data yang dihitung backend dari data akun,
 /// - transaksi yang disebut lewat chat tidak langsung disimpan, tetapi
 ///   menjadi draf dengan tombol "Simpan" / "Batal",
 /// - kuota tanya dibatasi per hari (bawaan 20 pertanyaan) sesuai FAQ.
 ///
-/// Balasan pada versi ini berasal dari [ChatAssistant] lokal (mode desain);
-/// sambungan ke endpoint RAG/LLM backend dapat menggantikan layanan tersebut
-/// tanpa mengubah kartu data maupun kartu konfirmasi.
+/// Backend bawaan adalah layanan agen mandiri (`finfamily-agent`) lewat
+/// [ChatAgentClient]. Pada mode fixture (test) atau bila [backend] diisi,
+/// layar memakai backend tersebut (mis. `LocalChatBackend`).
 class ChatScreen extends StatefulWidget {
-  const ChatScreen({super.key, this.questionLimit = ChatAssistant.dailyQuestionLimit});
+  const ChatScreen({
+    super.key,
+    this.questionLimit = ChatAssistant.dailyQuestionLimit,
+    this.backend,
+  });
 
-  /// Sisa kuota pertanyaan untuk sesi ini.
+  /// Batas kuota pertanyaan harian (dipakai sampai layanan mengirim kuota).
   final int questionLimit;
+
+  /// Backend asisten; null = pilih otomatis (lokal saat mode fixture,
+  /// layanan agen di aplikasi sebenarnya).
+  final ChatBackend? backend;
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -39,9 +49,14 @@ class _ChatScreenState extends State<ChatScreen> {
   final ScrollController _scroll = ScrollController();
   final List<ChatMessage> _messages = [];
 
+  late final ChatBackend _backend;
+  late int _quotaLimit;
   late int _remaining;
+  int _quotaUsed = 0;
+  String? _threadId;
   bool _thinking = false;
   bool _savingDraft = false;
+  bool _cancellingDraft = false;
   int _nextId = 0;
 
   bool get _isChild => Session.role == FamilyRole.anak;
@@ -49,12 +64,19 @@ class _ChatScreenState extends State<ChatScreen> {
   bool get _canSend =>
       !_thinking &&
       !_savingDraft &&
+      !_cancellingDraft &&
       _remaining > 0 &&
       _input.text.trim().isNotEmpty;
 
   @override
   void initState() {
     super.initState();
+    _backend =
+        widget.backend ??
+        (ApiClient.instance.fixtureMode
+            ? LocalChatBackend()
+            : ChatAgentClient());
+    _quotaLimit = widget.questionLimit;
     _remaining = widget.questionLimit;
     _input.addListener(_onInputChanged);
   }
@@ -86,14 +108,34 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Future<void> _send([String? preset]) async {
     final text = (preset ?? _input.text).trim();
-    if (text.isEmpty || _thinking || _savingDraft || _remaining <= 0) return;
+    if (text.isEmpty ||
+        _thinking ||
+        _savingDraft ||
+        _cancellingDraft ||
+        _remaining <= 0) {
+      return;
+    }
 
     if (_input.text.isNotEmpty) _input.clear();
     FocusScope.of(context).unfocus();
 
+    // Ketikan "simpan"/"batal" saat ada draf pending adalah konfirmasi draf,
+    // bukan pertanyaan baru, sehingga tidak mengurangi kuota.
+    final typedDecision =
+        _pendingDraftIndex() >= 0 &&
+        (ChatAssistant.isConfirmation(text) ||
+            ChatAssistant.isCancellation(text));
+
+    final previousRemaining = _remaining;
+    final previousUsed = _quotaUsed;
     final now = DateTime.now();
     setState(() {
-      _remaining -= 1;
+      if (!typedDecision) {
+        // Optimistis: kuota dikoreksi dari respons layanan (atau dikembalikan
+        // bila permintaan gagal sebelum diproses).
+        _remaining = _remaining > 0 ? _remaining - 1 : 0;
+        if (_quotaLimit > 0) _quotaUsed = _quotaLimit - _remaining;
+      }
       _messages.add(
         ChatMessage(
           id: 'm${_nextId++}',
@@ -106,54 +148,143 @@ class _ChatScreenState extends State<ChatScreen> {
     });
     _scrollToBottom();
 
-    await Future<void>.delayed(ChatAssistant.thinkingDelay);
-    if (!mounted) return;
-
-    final pending = _pendingDraftIndex();
-    if (pending >= 0 && ChatAssistant.isCancellation(text)) {
-      _applyTypedCancel(pending);
-      return;
-    }
-    if (pending >= 0 && ChatAssistant.isConfirmation(text)) {
-      await _saveDraft(pending);
-      return;
+    if (_backend.thinkingDelay > Duration.zero) {
+      await Future<void>.delayed(_backend.thinkingDelay);
+      if (!mounted) return;
     }
 
-    ChatReply reply;
+    if (typedDecision) {
+      final pending = _pendingDraftIndex();
+      if (pending >= 0 && ChatAssistant.isCancellation(text)) {
+        await _cancelDraft(pending, typed: true);
+        return;
+      }
+      if (pending >= 0 && ChatAssistant.isConfirmation(text)) {
+        await _saveDraft(pending);
+        return;
+      }
+    }
+
+    ChatTurnResult result;
     try {
-      reply = await ChatAssistant.instance.reply(text);
-    } catch (_) {
-      reply = const ChatReply(
-        text: 'Maaf, asisten sedang tidak bisa menjawab. Coba lagi sebentar ya.',
+      result = await _backend.send(
+        userEmail: Session.email,
+        message: text,
+        threadId: _threadId,
       );
+    } on ApiException catch (e) {
+      _receiveChatError(previousRemaining, previousUsed, _chatErrorText(e));
+      return;
+    } catch (_) {
+      _receiveChatError(
+        previousRemaining,
+        previousUsed,
+        'Maaf, asisten sedang tidak bisa menjawab. Coba lagi sebentar ya.',
+      );
+      return;
     }
     if (!mounted) return;
 
+    final superseded = <ChatDraft>[];
     setState(() {
-      if (reply.draft != null) {
+      if (result.threadId != null && result.threadId!.isNotEmpty) {
+        _threadId = result.threadId;
+      }
+      final quota = result.quota;
+      if (quota != null) {
+        if (quota.limit > 0) _quotaLimit = quota.limit;
+        _remaining = quota.remaining;
+        _quotaUsed = quota.used;
+      }
+
+      final replyDraft = result.draft;
+      var attachDraft = replyDraft != null;
+      if (replyDraft != null && replyDraft.status == ChatDraftStatus.pending) {
         // Hanya boleh ada satu draf yang menunggu konfirmasi.
         for (var i = 0; i < _messages.length; i++) {
           final draft = _messages[i].draft;
-          if (draft != null && draft.status == ChatDraftStatus.pending) {
+          if (draft != null &&
+              draft.status == ChatDraftStatus.pending &&
+              (replyDraft.approvalId == null ||
+                  draft.approvalId != replyDraft.approvalId)) {
+            if (draft.approvalId != null) superseded.add(draft);
             _messages[i] = _messages[i].copyWith(
               draft: draft.copyWith(status: ChatDraftStatus.cancelled),
             );
           }
         }
+      } else if (replyDraft != null) {
+        // Konfirmasi/pembatalan lewat ketikan diproses layanan agen:
+        // perbarui kartu draf yang sudah tampil, bukan menambah kartu baru.
+        for (var i = _messages.length - 1; i >= 0; i--) {
+          final existing = _messages[i].draft;
+          if (existing != null &&
+              existing.status == ChatDraftStatus.pending &&
+              (existing.approvalId == null ||
+                  existing.approvalId == replyDraft.approvalId)) {
+            _messages[i] = _messages[i].copyWith(draft: replyDraft);
+            attachDraft = false;
+            break;
+          }
+        }
       }
+
       _messages.add(
         ChatMessage(
           id: 'm${_nextId++}',
           role: ChatRole.assistant,
-          text: reply.text,
+          text: result.answer,
           time: DateTime.now(),
-          card: reply.card,
-          draft: reply.draft,
+          card: result.card,
+          draft: attachDraft ? replyDraft : null,
+        ),
+      );
+      _thinking = false;
+    });
+    for (final draft in superseded) {
+      unawaited(_rejectSuperseded(draft));
+    }
+    _scrollToBottom();
+  }
+
+  void _receiveChatError(int previousRemaining, int previousUsed, String text) {
+    if (!mounted) return;
+    setState(() {
+      _remaining = previousRemaining;
+      _quotaUsed = previousUsed;
+      _messages.add(
+        ChatMessage(
+          id: 'm${_nextId++}',
+          role: ChatRole.assistant,
+          text: text,
+          time: DateTime.now(),
         ),
       );
       _thinking = false;
     });
     _scrollToBottom();
+  }
+
+  String _chatErrorText(ApiException e) {
+    if (e.statusCode == null) return e.message;
+    if (e.statusCode == 404) {
+      return 'Maaf, akun ini belum terdaftar di layanan Asisten FinFamily.';
+    }
+    return 'Maaf, asisten belum bisa memproses permintaanmu: ${e.message}';
+  }
+
+  /// Best-effort: draf lama yang digantikan draf baru tidak boleh tetap
+  /// berstatus pending di layanan agen.
+  Future<void> _rejectSuperseded(ChatDraft draft) async {
+    try {
+      await _backend.decide(
+        userEmail: Session.email,
+        draft: draft,
+        approved: false,
+      );
+    } catch (_) {
+      // Draf lama sudah tidak ditampilkan sebagai pending di layar.
+    }
   }
 
   int _pendingDraftIndex() {
@@ -164,49 +295,81 @@ class _ChatScreenState extends State<ChatScreen> {
     return -1;
   }
 
-  void _applyTypedCancel(int index) {
-    final draft = _messages[index].draft!;
-    setState(() {
-      _messages[index] = _messages[index].copyWith(
-        draft: draft.copyWith(status: ChatDraftStatus.cancelled),
-      );
-      _messages.add(
-        ChatMessage(
-          id: 'm${_nextId++}',
-          role: ChatRole.assistant,
-          text: 'Baik, pencatatan dibatalkan. Tidak ada data yang diubah.',
-          time: DateTime.now(),
-        ),
-      );
-      _thinking = false;
-    });
-    _scrollToBottom();
-  }
-
-  void _cancelDraft(int index) {
-    if (_thinking || _savingDraft) return;
-    if (index < 0 || index >= _messages.length) return;
+  Future<void> _cancelDraft(int index, {bool typed = false}) async {
+    if (_savingDraft || _cancellingDraft) return;
+    if (!typed && _thinking) return;
+    if (index < 0 || index >= _messages.length) {
+      if (typed && mounted) setState(() => _thinking = false);
+      return;
+    }
     final draft = _messages[index].draft;
-    if (draft == null || draft.status != ChatDraftStatus.pending) return;
+    if (draft == null || draft.status != ChatDraftStatus.pending) {
+      if (typed && mounted) setState(() => _thinking = false);
+      return;
+    }
 
-    setState(() {
-      _messages[index] = _messages[index].copyWith(
-        draft: draft.copyWith(status: ChatDraftStatus.cancelled),
+    setState(() => _cancellingDraft = true);
+    try {
+      final result = await _backend.decide(
+        userEmail: Session.email,
+        draft: draft,
+        approved: false,
       );
-      _messages.add(
-        ChatMessage(
-          id: 'm${_nextId++}',
-          role: ChatRole.assistant,
-          text: 'Baik, pencatatan dibatalkan. Tidak ada data yang diubah.',
-          time: DateTime.now(),
-        ),
-      );
-    });
+      if (!mounted) return;
+      setState(() {
+        _messages[index] = _messages[index].copyWith(
+          draft: draft.copyWith(status: ChatDraftStatus.cancelled),
+        );
+        _messages.add(
+          ChatMessage(
+            id: 'm${_nextId++}',
+            role: ChatRole.assistant,
+            text: result.answer,
+            time: DateTime.now(),
+            card: result.card,
+          ),
+        );
+        _cancellingDraft = false;
+        _thinking = false;
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _messages.add(
+          ChatMessage(
+            id: 'm${_nextId++}',
+            role: ChatRole.assistant,
+            text: _decisionErrorText(e, saving: false),
+            time: DateTime.now(),
+          ),
+        );
+        _cancellingDraft = false;
+        _thinking = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _messages.add(
+          ChatMessage(
+            id: 'm${_nextId++}',
+            role: ChatRole.assistant,
+            text:
+                'Maaf, pembatalan belum diproses. Coba tekan Batal sekali lagi ya.',
+            time: DateTime.now(),
+          ),
+        );
+        _cancellingDraft = false;
+        _thinking = false;
+      });
+    }
     _scrollToBottom();
   }
 
   Future<void> _saveDraft(int index) async {
-    if (index < 0 || index >= _messages.length) return;
+    if (index < 0 || index >= _messages.length) {
+      if (mounted) setState(() => _thinking = false);
+      return;
+    }
     final draft = _messages[index].draft;
     if (draft == null ||
         draft.status != ChatDraftStatus.pending ||
@@ -217,9 +380,12 @@ class _ChatScreenState extends State<ChatScreen> {
 
     setState(() => _savingDraft = true);
     try {
-      await _persistDraft(draft);
+      final result = await _backend.decide(
+        userEmail: Session.email,
+        draft: draft,
+        approved: true,
+      );
       if (!mounted) return;
-      final reply = ChatAssistant.instance.confirmationReply(draft);
       setState(() {
         _messages[index] = _messages[index].copyWith(
           draft: draft.copyWith(status: ChatDraftStatus.saved),
@@ -228,9 +394,9 @@ class _ChatScreenState extends State<ChatScreen> {
           ChatMessage(
             id: 'm${_nextId++}',
             role: ChatRole.assistant,
-            text: reply.text,
+            text: result.answer,
             time: DateTime.now(),
-            card: reply.card,
+            card: result.card,
           ),
         );
         _savingDraft = false;
@@ -243,7 +409,7 @@ class _ChatScreenState extends State<ChatScreen> {
           ChatMessage(
             id: 'm${_nextId++}',
             role: ChatRole.assistant,
-            text: 'Maaf, transaksi belum tersimpan: ${e.message}',
+            text: _decisionErrorText(e, saving: true),
             time: DateTime.now(),
           ),
         );
@@ -269,45 +435,12 @@ class _ChatScreenState extends State<ChatScreen> {
     _scrollToBottom();
   }
 
-  Future<void> _persistDraft(ChatDraft draft) async {
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    if (draft.isIncome) {
-      await AppSync.addIncome(
-        IncomeEntry(
-          id: 'chat-${now.microsecondsSinceEpoch}',
-          amount: draft.amount,
-          source: _incomeSourceFor(draft.name),
-          date: today,
-          note: draft.name,
-          spendingAllocation: draft.amount,
-        ),
-      );
-      return;
-    }
-    await AppSync.addTransaction(
-      Transaction(
-        id: 'chat-${now.microsecondsSinceEpoch}',
-        name: draft.name,
-        amount: draft.amount,
-        kategori: draft.kategori,
-        date: today,
-        note: 'Dicatat lewat Asisten FinFamily',
-        authorEmail: Session.email,
-        isPersonal: _isChild,
-      ),
-    );
-  }
-
-  IncomeSource _incomeSourceFor(String name) {
-    final n = name.toLowerCase();
-    if (n.contains('gaji')) return IncomeSource.gaji;
-    if (n.contains('bonus') || n.contains('thr')) return IncomeSource.bonus;
-    if (n.contains('beasiswa')) return IncomeSource.beasiswa;
-    if (n.contains('freelance') || n.contains('freelancer')) {
-      return IncomeSource.freelance;
-    }
-    return IncomeSource.lainnya;
+  String _decisionErrorText(ApiException e, {required bool saving}) {
+    final subject = saving
+        ? 'Maaf, transaksi belum tersimpan'
+        : 'Maaf, pembatalan belum diproses';
+    if (e.statusCode == null) return '$subject. ${e.message}';
+    return '$subject: ${e.message}';
   }
 
   void _scrollToBottom() {
@@ -367,8 +500,10 @@ class _ChatScreenState extends State<ChatScreen> {
     setState(() {
       _messages.clear();
       _nextId = 0;
+      _threadId = null;
       _thinking = false;
       _savingDraft = false;
+      _cancellingDraft = false;
     });
   }
 
@@ -642,10 +777,12 @@ class _ChatScreenState extends State<ChatScreen> {
         if (index >= _messages.length) return const _TypingBubble();
         final message = _messages[index];
         if (message.role == ChatRole.user) return _UserBubble(message: message);
+        final pending = message.draft?.status == ChatDraftStatus.pending;
         return _AssistantBubble(
           message: message,
           timeLabel: _formatTime(message.time),
-          saving: _savingDraft && message.draft?.status == ChatDraftStatus.pending,
+          saving: _savingDraft && pending,
+          cancelling: _cancellingDraft && pending,
           onSave: () => _saveDraft(index),
           onCancel: () => _cancelDraft(index),
         );
@@ -699,7 +836,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 ),
                 const SizedBox(height: 3),
                 Text(
-                  'Kamu sudah bertanya ${widget.questionLimit} kali. '
+                  'Kamu sudah bertanya $_quotaUsed kali. '
                   'Kembali lagi besok ya.',
                   style: const TextStyle(
                     fontSize: 12.5,
@@ -834,6 +971,7 @@ class _AssistantBubble extends StatelessWidget {
     required this.message,
     required this.timeLabel,
     required this.saving,
+    required this.cancelling,
     required this.onSave,
     required this.onCancel,
   });
@@ -841,6 +979,7 @@ class _AssistantBubble extends StatelessWidget {
   final ChatMessage message;
   final String timeLabel;
   final bool saving;
+  final bool cancelling;
   final VoidCallback onSave;
   final VoidCallback onCancel;
 
@@ -907,6 +1046,7 @@ class _AssistantBubble extends StatelessWidget {
                     child: _DraftCard(
                       draft: draft,
                       saving: saving,
+                      cancelling: cancelling,
                       onSave: onSave,
                       onCancel: onCancel,
                     ),
@@ -1087,12 +1227,14 @@ class _DraftCard extends StatelessWidget {
   const _DraftCard({
     required this.draft,
     required this.saving,
+    required this.cancelling,
     required this.onSave,
     required this.onCancel,
   });
 
   final ChatDraft draft;
   final bool saving;
+  final bool cancelling;
   final VoidCallback onSave;
   final VoidCallback onCancel;
 
@@ -1100,6 +1242,7 @@ class _DraftCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final status = draft.status;
     final pending = status == ChatDraftStatus.pending;
+    final busy = saving || cancelling;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(14, 13, 14, 14),
@@ -1161,11 +1304,24 @@ class _DraftCard extends StatelessWidget {
           _DraftRow(label: 'Nama', value: draft.name),
           if (!draft.isIncome)
             _DraftRow(label: 'Kategori', value: draft.kategori.label),
+          if (draft.isIncome && draft.sourceLabel != null)
+            _DraftRow(label: 'Sumber', value: draft.sourceLabel!),
           _DraftRow(
             label: 'Nominal',
             value: formatRupiah(draft.amount),
             bold: true,
           ),
+          if (pending && (draft.reason?.trim().isNotEmpty ?? false)) ...[
+            const SizedBox(height: 8),
+            Text(
+              draft.reason!.trim(),
+              style: const TextStyle(
+                fontSize: 11.5,
+                height: 1.4,
+                color: AppColors.muted,
+              ),
+            ),
+          ],
           if (pending) ...[
             const SizedBox(height: 12),
             Row(
@@ -1174,7 +1330,7 @@ class _DraftCard extends StatelessWidget {
                   child: SizedBox(
                     height: 42,
                     child: OutlinedButton(
-                      onPressed: saving ? null : onCancel,
+                      onPressed: busy ? null : onCancel,
                       style: OutlinedButton.styleFrom(
                         foregroundColor: AppColors.body,
                         backgroundColor: AppColors.card,
@@ -1192,7 +1348,18 @@ class _DraftCard extends StatelessWidget {
                           fontWeight: FontWeight.w700,
                         ),
                       ),
-                      child: const Text('Batal'),
+                      child: cancelling
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2.0,
+                                valueColor: AlwaysStoppedAnimation<Color>(
+                                  AppColors.body,
+                                ),
+                              ),
+                            )
+                          : const Text('Batal'),
                     ),
                   ),
                 ),
@@ -1217,7 +1384,7 @@ class _DraftCard extends StatelessWidget {
                         borderRadius: BorderRadius.circular(15),
                         clipBehavior: Clip.antiAlias,
                         child: InkWell(
-                          onTap: saving ? null : onSave,
+                          onTap: busy ? null : onSave,
                           child: Center(
                             child: saving
                                 ? const SizedBox(

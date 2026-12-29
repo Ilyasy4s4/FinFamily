@@ -32,6 +32,10 @@ class IncomeRepository extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Apakah pemasukan dengan [id] sudah ada di ruang [space].
+  bool has(String space, String id) =>
+      (_bySpace[space] ?? const <IncomeEntry>[]).any((item) => item.id == id);
+
   int totalInMonth(String space, DateTime month) {
     var sum = 0;
     for (final entry in _bySpace[space] ?? const <IncomeEntry>[]) {

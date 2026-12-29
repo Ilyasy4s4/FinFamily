@@ -100,6 +100,10 @@ class TransactionRepository extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Apakah transaksi dengan [id] sudah ada di ruang [email].
+  bool has(String email, String id) =>
+      (_byEmail[email] ?? const <Transaction>[]).any((item) => item.id == id);
+
   void remove(String email, String id) {
     _byEmail[email]?.removeWhere((item) => item.id == id);
     notifyListeners();

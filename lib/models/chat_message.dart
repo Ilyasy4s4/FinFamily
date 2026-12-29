@@ -41,6 +41,10 @@ class ChatDraft {
     required this.amount,
     this.kategori = Kategori.sekunder,
     this.status = ChatDraftStatus.pending,
+    this.approvalId,
+    this.reason,
+    this.scope,
+    this.source,
   });
 
   final bool isIncome;
@@ -51,7 +55,28 @@ class ChatDraft {
   final Kategori kategori;
   final ChatDraftStatus status;
 
+  /// ID persetujuan di layanan agen (dipakai untuk endpoint keputusan).
+  final String? approvalId;
+
+  /// Alasan guardrail yang ditampilkan sebelum pengguna menyimpan draf.
+  final String? reason;
+
+  /// Cakupan transaksi di layanan agen: 'keluarga' atau 'pribadi'.
+  final String? scope;
+
+  /// Sumber pemasukan dari layanan agen ('gaji', 'bonus', ...).
+  final String? source;
+
   String get jenisLabel => isIncome ? 'Pemasukan' : 'Pengeluaran';
+
+  String? get sourceLabel => switch (source) {
+    'gaji' => 'Gaji',
+    'freelance' => 'Freelance',
+    'bonus' => 'Bonus',
+    'beasiswa' => 'Beasiswa',
+    'lainnya' => 'Lainnya',
+    _ => null,
+  };
 
   ChatDraft copyWith({ChatDraftStatus? status}) => ChatDraft(
     isIncome: isIncome,
@@ -59,6 +84,10 @@ class ChatDraft {
     amount: amount,
     kategori: kategori,
     status: status ?? this.status,
+    approvalId: approvalId,
+    reason: reason,
+    scope: scope,
+    source: source,
   );
 }
 
