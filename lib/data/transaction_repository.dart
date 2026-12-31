@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../models/transaction.dart';
+import 'finance_repository.dart';
 
 /// Data transaksi DUMMY (di memori), satu daftar per akun. Nanti diganti API.
 /// Berupa ChangeNotifier supaya Beranda dan Riwayat ikut berubah saat data berubah.
@@ -144,9 +145,38 @@ class TransactionRepository extends ChangeNotifier {
   }
 
   /// Pemakaian batas (Sekunder + Tersier) pada bulan tertentu.
-  int usedLimitInMonth(String email, DateTime month) =>
-      totalInMonth(email, Kategori.sekunder, month) +
-      totalInMonth(email, Kategori.tersier, month);
+  int usedLimitInMonth(String email, DateTime month) {
+    var used = posInMonth(email, PosAnggaran.bebas, month);
+    for (final pos in PosAnggaran.values) {
+      if (pos == PosAnggaran.bebas) continue;
+      final over = posInMonth(email, pos, month) - jatahPos(email, pos);
+      if (over > 0) used += over;
+    }
+    return used;
+  }
+
+  /// Total pengeluaran keluarga pada satu pos anggaran di bulan tertentu.
+  int posInMonth(String email, PosAnggaran pos, DateTime month) {
+    var sum = 0;
+    for (final item in _byEmail[email] ?? const <Transaction>[]) {
+      if (!item.isPersonal && item.pos == pos && _sameMonth(item.date, month)) {
+        sum += item.amount;
+      }
+    }
+    return sum;
+  }
+
+  /// Jatah perkiraan dari Pengaturan Awal (bebas belanja dihitung terpisah).
+  int jatahPos(String email, PosAnggaran pos) {
+    final setup = FinanceRepository.instance.of(email)?.setup;
+    if (setup == null) return 0;
+    return switch (pos) {
+      PosAnggaran.kebutuhan => setup.kebutuhan,
+      PosAnggaran.tagihan => setup.tagihanLain,
+      PosAnggaran.cicilan => setup.cicilan,
+      PosAnggaran.bebas => 0,
+    };
+  }
 
   /// Pengeluaran keluarga bulan tertentu per pencatat, dipecah per kategori.
   /// Transaksi pribadi Anak tidak ikut. Kunci '' = pencatat tidak diketahui.

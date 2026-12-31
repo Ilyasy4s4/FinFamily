@@ -48,6 +48,11 @@ class _TransactionScreenState extends State<TransactionScreen> {
   DateTime _date = DateTime.now();
   Kategori _kategori = Kategori.sekunder;
   bool _categoryEdited = false;
+
+  /// null = ikut usulan dari nama barang & kategori.
+  PosAnggaran? _posPilihan;
+
+  PosAnggaran get _pos => _posPilihan ?? suggestPos(_name.text, _kategori);
   bool _hasSuggestion = false;
   bool _saving = false;
   int _requestId = 0;
@@ -70,6 +75,7 @@ class _TransactionScreenState extends State<TransactionScreen> {
   /// Meminta usulan kategori dari layanan (sekarang aturan, nanti model).
   Future<void> _onNameChanged(String value) async {
     final name = value.trim();
+    setState(() {});
     if (name.isEmpty) {
       setState(() => _hasSuggestion = false);
       return;
@@ -115,6 +121,7 @@ class _TransactionScreenState extends State<TransactionScreen> {
         name: _name.text.trim(),
         amount: parseRupiah(_price.text) ?? 0,
         kategori: _kategori,
+        pos: _pos,
         date: DateTime(_date.year, _date.month, _date.day),
         note: _note.text.trim(),
         authorEmail: Session.email,
@@ -136,6 +143,7 @@ class _TransactionScreenState extends State<TransactionScreen> {
     setState(() {
       _saving = false;
       _categoryEdited = false;
+      _posPilihan = null;
       _hasSuggestion = false;
       _kategori = Kategori.sekunder;
     });
@@ -419,6 +427,27 @@ class _TransactionScreenState extends State<TransactionScreen> {
             caption,
             style: const TextStyle(fontSize: 13, height: 1.5, color: AppColors.body),
           ),
+          if (Session.role != FamilyRole.anak) ...[
+            const SizedBox(height: 18),
+            const Text(
+              'Ambil dari jatah',
+              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppColors.ink),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final pos in PosAnggaran.values)
+                  ChoiceChip(
+                    label: Text(pos.label),
+                    selected: _pos == pos,
+                    selectedColor: AppColors.softFill,
+                    onSelected: (_) => setState(() => _posPilihan = pos),
+                  ),
+              ],
+            ),
+          ],
           const SizedBox(height: 18),
           GradientButton(label: 'Simpan', isLoading: _saving, onPressed: _saveManual),
         ],

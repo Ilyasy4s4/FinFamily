@@ -24,7 +24,7 @@ import 'package:finfamily/services/chat_backend.dart';
 
 const _ilyas = 'ilyas@example.com';
 const _andi = 'gusti@gmail.com';
-const _baseUrl = 'http://agent.test:8000';
+const _baseUrl = 'http://api.test/api/v1';
 
 http.Response _json(Object body, {int status = 200}) => http.Response(
   jsonEncode(body),
@@ -118,6 +118,25 @@ Map<String, dynamic> _decisionResponse({
   'record': record,
 };
 
+/// Mock NestJS: respons sukses dibungkus amplop `{success, data}`.
+ChatAgentClient _client(Future<http.Response> Function(http.Request) handler) {
+  ApiClient.instance
+    ..configure(
+      baseUrlOverride: _baseUrl,
+      client: MockClient((request) async {
+        final response = await handler(request);
+        if (response.statusCode >= 300) return response;
+        return _json({
+          'success': true,
+          'statusCode': response.statusCode,
+          'data': jsonDecode(response.body),
+        });
+      }),
+    )
+    ..setTokenSync('token-test');
+  return ChatAgentClient();
+}
+
 Future<void> _pumpChat(WidgetTester tester, ChatAgentClient client) async {
   tester.view.physicalSize = const Size(1080, 3200);
   tester.view.devicePixelRatio = 3.0;
@@ -134,6 +153,15 @@ Future<void> _send(WidgetTester tester, String text) async {
 }
 
 void main() {
+  tearDown(() {
+    ApiClient.instance
+      ..configure(
+        client: http.Client(),
+        baseUrlOverride: ApiClient.defaultBaseUrl(),
+      )
+      ..setTokenSync(null);
+  });
+
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     AuthRepository.instance.reset();
@@ -148,35 +176,30 @@ void main() {
   });
 
   group('ChatAgentClient', () {
-    test('mengirim chat ke /api/agent/chat dan memetakan kartu, draf, kuota',
-        () async {
+    test('mengirim chat ke /agent/chat dan memetakan kartu, draf, kuota', () async {
       final requests = <http.Request>[];
-      final client = ChatAgentClient(
-        baseUrl: '$_baseUrl/',
-        httpClient: MockClient((request) async {
-          requests.add(request);
-          return _json(
-            _chatResponse(
-              threadId: 'THR-ABC',
-              status: 'waiting_approval',
-              answer:
-                  "Aku siap mencatat pengeluaran 'Beli kopi' Rp28.000 "
-                  '(Sekunder). Periksa drafnya, lalu tekan Simpan atau Batal ya.',
-              card: _card(
-                title: 'Sisa Setelah Draf Disimpan',
-                value: 'Rp422.000',
-                rows: [
-                  {'label': 'Sisa saat ini', 'value': 'Rp450.000'},
-                  {'label': 'Draf ini', 'value': '-Rp28.000'},
-                ],
-              ),
-              draft: _draft(),
+      final client = _client((request) async {
+        requests.add(request);
+        return _json(
+          _chatResponse(
+            threadId: 'THR-ABC',
+            status: 'waiting_approval',
+            answer:
+                "Aku siap mencatat pengeluaran 'Beli kopi' Rp28.000 "
+                '(Sekunder). Periksa drafnya, lalu tekan Simpan atau Batal ya.',
+            card: _card(
+              title: 'Sisa Setelah Draf Disimpan',
+              value: 'Rp422.000',
+              rows: [
+                {'label': 'Sisa saat ini', 'value': 'Rp450.000'},
+                {'label': 'Draf ini', 'value': '-Rp28.000'},
+              ],
             ),
-          );
-        }),
-      );
+            draft: _draft(),
+          ),
+        );
+      });
 
-      expect(client.baseUrl, _baseUrl);
       final result = await client.send(
         userEmail: _ilyas,
         message: 'catat beli kopi 28 ribu',
@@ -185,12 +208,10 @@ void main() {
       expect(requests, hasLength(1));
       final request = requests.single;
       expect(request.method, 'POST');
-      expect(request.url.toString(), '$_baseUrl/api/agent/chat');
+      expect(request.url.toString(), '$_baseUrl/agent/chat');
+      expect(request.headers['authorization'], 'Bearer token-test');
       expect(request.headers['content-type'], startsWith('application/json'));
-      expect(jsonDecode(request.body), {
-        'user_email': _ilyas,
-        'message': 'catat beli kopi 28 ribu',
-      });
+      expect(jsonDecode(request.body), {'message': 'catat beli kopi 28 ribu'});
 
       expect(result.threadId, 'THR-ABC');
       expect(result.status, ChatTurnStatus.waitingApproval);
@@ -224,32 +245,24 @@ void main() {
 
     test('meneruskan thread_id pada pesan berikutnya', () async {
       Map<String, dynamic>? sent;
-      final client = ChatAgentClient(
-        baseUrl: _baseUrl,
-        httpClient: MockClient((request) async {
-          sent = jsonDecode(request.body) as Map<String, dynamic>;
-          return _json(_chatResponse());
-        }),
-      );
+      final client = _client((request) async {
+        sent = jsonDecode(request.body) as Map<String, dynamic>;
+        return _json(_chatResponse());
+      });
 
       await client.send(
         userEmail: _ilyas,
         message: 'halo',
         threadId: 'THR-ABC',
       );
-      expect(sent, {
-        'user_email': _ilyas,
-        'message': 'halo',
-        'thread_id': 'THR-ABC',
-      });
+      expect(sent, {'message': 'halo', 'thread_id': 'THR-ABC'});
     });
 
-    test('keputusan simpan memanggil endpoint approval dan mengisi repository',
-        () async {
-      final requests = <http.Request>[];
-      final client = ChatAgentClient(
-        baseUrl: _baseUrl,
-        httpClient: MockClient((request) async {
+    test(
+      'keputusan simpan memanggil endpoint approval dan mengisi repository',
+      () async {
+        final requests = <http.Request>[];
+        final client = _client((request) async {
           requests.add(request);
           return _json(
             _decisionResponse(
@@ -273,69 +286,64 @@ void main() {
               },
             ),
           );
-        }),
-      );
-      final draft = const ChatDraft(
-        isIncome: false,
-        name: 'Beli kopi',
-        amount: 28000,
-        approvalId: 'APR-KOPI',
-      );
+        });
+        final draft = const ChatDraft(
+          isIncome: false,
+          name: 'Beli kopi',
+          amount: 28000,
+          approvalId: 'APR-KOPI',
+        );
 
-      final result = await client.decide(
-        userEmail: _ilyas,
-        draft: draft,
-        approved: true,
-      );
+        final result = await client.decide(
+          userEmail: _ilyas,
+          draft: draft,
+          approved: true,
+        );
 
-      final request = requests.single;
-      expect(request.method, 'POST');
-      expect(
-        request.url.toString(),
-        '$_baseUrl/api/approvals/APR-KOPI/decision',
-      );
-      expect(jsonDecode(request.body), {
-        'user_email': _ilyas,
-        'approved': true,
-        'note': '',
-      });
-      expect(result.approved, isTrue);
-      expect(
-        result.answer,
-        'Siap, pengeluaran "Beli kopi" sudah kucatat. '
-        'Sisa uang bebas belanja sekarang Rp 422.000.',
-      );
-      expect(result.card!.value, 'Rp 422.000');
-      expect(result.draft!.status, ChatDraftStatus.saved);
+        final request = requests.single;
+        expect(request.method, 'POST');
+        expect(
+          request.url.toString(),
+          '$_baseUrl/agent/approvals/APR-KOPI/decision',
+        );
+        expect(jsonDecode(request.body), {'approved': true, 'note': ''});
+        expect(result.approved, isTrue);
+        expect(
+          result.answer,
+          'Siap, pengeluaran "Beli kopi" sudah kucatat. '
+          'Sisa uang bebas belanja sekarang Rp 422.000.',
+        );
+        expect(result.card!.value, 'Rp 422.000');
+        expect(result.draft!.status, ChatDraftStatus.saved);
 
-      final saved = TransactionRepository.instance
-          .all(_ilyas)
-          .where((t) => t.id == 'trx-agent-1')
-          .toList();
-      expect(saved, hasLength(1));
-      expect(saved.single.name, 'Beli kopi');
-      expect(saved.single.amount, 28000);
-      expect(saved.single.kategori, Kategori.sekunder);
-      expect(saved.single.note, 'Dicatat lewat Asisten FinFamily');
-      expect(saved.single.isPersonal, isFalse);
-      expect(saved.single.authorEmail, _ilyas);
-      expect(saved.single.date, DateTime(2026, 12, 29));
-
-      // Idempoten: respons ulang dengan record yang sama tidak menggandakan.
-      await client.decide(userEmail: _ilyas, draft: draft, approved: true);
-      expect(
-        TransactionRepository.instance
+        final saved = TransactionRepository.instance
             .all(_ilyas)
-            .where((t) => t.id == 'trx-agent-1'),
-        hasLength(1),
-      );
-    });
+            .where((t) => t.id == 'trx-agent-1')
+            .toList();
+        expect(saved, hasLength(1));
+        expect(saved.single.name, 'Beli kopi');
+        expect(saved.single.amount, 28000);
+        expect(saved.single.kategori, Kategori.sekunder);
+        expect(saved.single.note, 'Dicatat lewat Asisten FinFamily');
+        expect(saved.single.isPersonal, isFalse);
+        expect(saved.single.authorEmail, _ilyas);
+        expect(saved.single.date, DateTime(2026, 12, 29));
 
-    test('record pemasukan disimpan ke IncomeRepository dengan porsi belanja',
-        () async {
-      final client = ChatAgentClient(
-        baseUrl: _baseUrl,
-        httpClient: MockClient((request) async {
+        // Idempoten: respons ulang dengan record yang sama tidak menggandakan.
+        await client.decide(userEmail: _ilyas, draft: draft, approved: true);
+        expect(
+          TransactionRepository.instance
+              .all(_ilyas)
+              .where((t) => t.id == 'trx-agent-1'),
+          hasLength(1),
+        );
+      },
+    );
+
+    test(
+      'record pemasukan disimpan ke IncomeRepository dengan porsi belanja',
+      () async {
+        final client = _client((request) async {
           return _json(
             _decisionResponse(
               approvalId: 'APR-BONUS',
@@ -365,36 +373,35 @@ void main() {
               },
             ),
           );
-        }),
-      );
+        });
 
-      await client.decide(
-        userEmail: _ilyas,
-        draft: const ChatDraft(
-          isIncome: true,
-          name: 'Bonus',
-          amount: 100000,
-          approvalId: 'APR-BONUS',
-        ),
-        approved: true,
-      );
+        await client.decide(
+          userEmail: _ilyas,
+          draft: const ChatDraft(
+            isIncome: true,
+            name: 'Bonus',
+            amount: 100000,
+            approvalId: 'APR-BONUS',
+          ),
+          approved: true,
+        );
 
-      final entries = IncomeRepository.instance.all(_ilyas);
-      expect(entries, hasLength(1));
-      expect(entries.single.id, 'inc-agent-1');
-      expect(entries.single.amount, 100000);
-      expect(entries.single.spendingAllocation, 100000);
-      expect(entries.single.source, IncomeSource.bonus);
-      expect(entries.single.note, 'Bonus');
-      expect(entries.single.date, DateTime(2026, 12, 29));
-    });
+        final entries = IncomeRepository.instance.all(_ilyas);
+        expect(entries, hasLength(1));
+        expect(entries.single.id, 'inc-agent-1');
+        expect(entries.single.amount, 100000);
+        expect(entries.single.spendingAllocation, 100000);
+        expect(entries.single.source, IncomeSource.bonus);
+        expect(entries.single.note, 'Bonus');
+        expect(entries.single.date, DateTime(2026, 12, 29));
+      },
+    );
 
-    test('record pengeluaran pribadi Anak dicatat sebagai transaksi pribadi',
-        () async {
-      await AuthRepository.instance.login(_andi, 'Keluarga123');
-      final client = ChatAgentClient(
-        baseUrl: _baseUrl,
-        httpClient: MockClient((request) async {
+    test(
+      'record pengeluaran pribadi Anak dicatat sebagai transaksi pribadi',
+      () async {
+        await AuthRepository.instance.login(_andi, 'Keluarga123');
+        final client = _client((request) async {
           return _json(
             _decisionResponse(
               approvalId: 'APR-BOBA',
@@ -422,49 +429,42 @@ void main() {
               },
             ),
           );
-        }),
-      );
+        });
 
-      await client.decide(
-        userEmail: _andi,
-        draft: const ChatDraft(
-          isIncome: false,
-          name: 'Beli boba',
-          amount: 15000,
-          approvalId: 'APR-BOBA',
-        ),
-        approved: true,
-      );
+        await client.decide(
+          userEmail: _andi,
+          draft: const ChatDraft(
+            isIncome: false,
+            name: 'Beli boba',
+            amount: 15000,
+            approvalId: 'APR-BOBA',
+          ),
+          approved: true,
+        );
 
-      final personal = TransactionRepository.instance
-          .all(_ilyas, memberEmail: _andi)
-          .where((t) => t.id == 'trx-anak-1')
-          .toList();
-      expect(personal, hasLength(1));
-      expect(personal.single.amount, 15000);
-      expect(personal.single.isPersonal, isTrue);
-      expect(personal.single.authorEmail, _andi);
-    });
+        final personal = TransactionRepository.instance
+            .all(_ilyas, memberEmail: _andi)
+            .where((t) => t.id == 'trx-anak-1')
+            .toList();
+        expect(personal, hasLength(1));
+        expect(personal.single.amount, 15000);
+        expect(personal.single.isPersonal, isTrue);
+        expect(personal.single.authorEmail, _andi);
+      },
+    );
 
-    test('error layanan diterjemahkan menjadi ApiException yang jelas',
-        () async {
-      final client = ChatAgentClient(
-        baseUrl: _baseUrl,
-        httpClient: MockClient((request) async {
-          if (request.url.path == '/api/agent/chat') {
-            return _json({
-              'detail': "Pengguna 'baru@example.com' tidak ditemukan.",
-            }, status: 404);
-          }
+    test('error layanan diterjemahkan menjadi ApiException yang jelas', () async {
+      final client = _client((request) async {
+        if (request.url.path == '/api/v1/agent/chat') {
           return _json({
-            'detail': {
-              'code': 'ALREADY_DECIDED',
-              'message':
-                  'Draf sudah dibatalkan sebelumnya sehingga tidak dapat disimpan.',
-            },
-          }, status: 409);
-        }),
-      );
+            'message': "Pengguna 'baru@example.com' tidak ditemukan.",
+          }, status: 404);
+        }
+        return _json({
+          'message':
+              'Draf sudah dibatalkan sebelumnya sehingga tidak dapat disimpan.',
+        }, status: 409);
+      });
 
       await expectLater(
         client.send(userEmail: 'baru@example.com', message: 'halo'),
@@ -502,12 +502,9 @@ void main() {
     });
 
     test('kegagalan koneksi menjadi pesan ramah tanpa statusCode', () async {
-      final client = ChatAgentClient(
-        baseUrl: _baseUrl,
-        httpClient: MockClient((request) async {
-          throw http.ClientException('Connection refused');
-        }),
-      );
+      final client = _client((request) async {
+        throw http.ClientException('Connection refused');
+      });
 
       await expectLater(
         client.send(userEmail: _ilyas, message: 'halo'),
@@ -517,7 +514,7 @@ void main() {
               .having(
                 (e) => e.message,
                 'message',
-                contains('Tidak dapat terhubung ke layanan Asisten FinFamily'),
+                contains('Tidak dapat terhubung ke server FinFamily'),
               ),
         ),
       );
@@ -526,12 +523,10 @@ void main() {
 
   group('ChatScreen dengan layanan agen', () {
     testWidgets(
-        'jawaban agen menampilkan kartu, kuota server, dan melanjutkan thread',
-        (tester) async {
-      final bodies = <Map<String, dynamic>>[];
-      final client = ChatAgentClient(
-        baseUrl: _baseUrl,
-        httpClient: MockClient((request) async {
+      'jawaban agen menampilkan kartu, kuota server, dan melanjutkan thread',
+      (tester) async {
+        final bodies = <Map<String, dynamic>>[];
+        final client = _client((request) async {
           final body = jsonDecode(request.body) as Map<String, dynamic>;
           bodies.add(body);
           if (bodies.length == 1) {
@@ -556,50 +551,44 @@ void main() {
               used: 2,
             ),
           );
-        }),
-      );
+        });
 
-      await _pumpChat(tester, client);
-      expect(find.text('Online · sisa 20 pertanyaan'), findsOneWidget);
+        await _pumpChat(tester, client);
+        expect(find.text('Online · sisa 20 pertanyaan'), findsOneWidget);
 
-      await tester.tap(find.text('Sisa uang belanja?'));
-      await tester.pumpAndSettle();
+        await tester.tap(find.text('Sisa uang belanja?'));
+        await tester.pumpAndSettle();
 
-      expect(find.text('Online · sisa 19 pertanyaan'), findsOneWidget);
-      expect(find.text('Sisa Uang Bebas Belanja'), findsOneWidget);
-      expect(find.text('Rp 450.000'), findsOneWidget);
-      expect(find.text('Rp 1.500.000'), findsOneWidget);
-      expect(
-        find.text('Sisa uang bebas belanja bulan ini Rp 450.000.'),
-        findsOneWidget,
-      );
-      expect(bodies.first, {
-        'user_email': _ilyas,
-        'message': 'Sisa uang belanja?',
-      });
+        expect(find.text('Online · sisa 19 pertanyaan'), findsOneWidget);
+        expect(find.text('Sisa Uang Bebas Belanja'), findsOneWidget);
+        expect(find.text('Rp 450.000'), findsOneWidget);
+        expect(find.text('Rp 1.500.000'), findsOneWidget);
+        expect(
+          find.text('Sisa uang bebas belanja bulan ini Rp 450.000.'),
+          findsOneWidget,
+        );
+        expect(bodies.first, {'message': 'Sisa uang belanja?'});
 
-      await _send(tester, 'Total pengeluaran bulan ini');
+        await _send(tester, 'Total pengeluaran bulan ini');
 
-      expect(find.text('Online · sisa 18 pertanyaan'), findsOneWidget);
-      expect(find.text('Total Pengeluaran Bulan Ini'), findsOneWidget);
-      expect(find.text('Rp 3.450.000'), findsOneWidget);
-      expect(bodies, hasLength(2));
-      expect(bodies[1], {
-        'user_email': _ilyas,
-        'message': 'Total pengeluaran bulan ini',
-        'thread_id': 'THR-1',
-      });
-    });
+        expect(find.text('Online · sisa 18 pertanyaan'), findsOneWidget);
+        expect(find.text('Total Pengeluaran Bulan Ini'), findsOneWidget);
+        expect(find.text('Rp 3.450.000'), findsOneWidget);
+        expect(bodies, hasLength(2));
+        expect(bodies[1], {
+          'message': 'Total pengeluaran bulan ini',
+          'thread_id': 'THR-1',
+        });
+      },
+    );
 
     testWidgets(
-        'draf agen menunggu konfirmasi dan tombol Simpan memanggil endpoint keputusan',
-        (tester) async {
-      final requests = <http.Request>[];
-      final client = ChatAgentClient(
-        baseUrl: _baseUrl,
-        httpClient: MockClient((request) async {
+      'draf agen menunggu konfirmasi dan tombol Simpan memanggil endpoint keputusan',
+      (tester) async {
+        final requests = <http.Request>[];
+        final client = _client((request) async {
           requests.add(request);
-          if (request.url.path == '/api/agent/chat') {
+          if (request.url.path == '/api/v1/agent/chat') {
             return _json(
               _chatResponse(
                 threadId: 'THR-2',
@@ -643,72 +632,66 @@ void main() {
               },
             ),
           );
-        }),
-      );
+        });
 
-      await _pumpChat(tester, client);
-      await _send(tester, 'catat beli kopi 28 ribu');
+        await _pumpChat(tester, client);
+        await _send(tester, 'catat beli kopi 28 ribu');
 
-      expect(find.text('Konfirmasi pencatatan'), findsOneWidget);
-      expect(find.text('Beli kopi'), findsOneWidget);
-      expect(find.text('Sekunder'), findsOneWidget);
-      expect(find.text('Rp 28.000'), findsOneWidget);
-      expect(
-        find.textContaining('Wajib dikonfirmasi pengguna'),
-        findsOneWidget,
-      );
-      expect(find.text('Sisa Setelah Draf Disimpan'), findsOneWidget);
-      expect(find.text('Rp 422.000'), findsOneWidget);
-      expect(find.text('Simpan'), findsOneWidget);
-      expect(find.text('Batal'), findsOneWidget);
-      expect(find.text('Online · sisa 19 pertanyaan'), findsOneWidget);
-      expect(
-        TransactionRepository.instance
+        expect(find.text('Konfirmasi pencatatan'), findsOneWidget);
+        expect(find.text('Beli kopi'), findsOneWidget);
+        expect(find.text('Sekunder'), findsOneWidget);
+        expect(find.text('Rp 28.000'), findsOneWidget);
+        expect(
+          find.textContaining('Wajib dikonfirmasi pengguna'),
+          findsOneWidget,
+        );
+        expect(find.text('Sisa Setelah Draf Disimpan'), findsOneWidget);
+        expect(find.text('Rp 422.000'), findsOneWidget);
+        expect(find.text('Simpan'), findsOneWidget);
+        expect(find.text('Batal'), findsOneWidget);
+        expect(find.text('Online · sisa 19 pertanyaan'), findsOneWidget);
+        expect(
+          TransactionRepository.instance
+              .all(_ilyas)
+              .where((t) => t.id == 'trx-widget-1'),
+          isEmpty,
+        );
+
+        await tester.tap(find.text('Simpan'));
+        await tester.pumpAndSettle();
+
+        expect(requests, hasLength(2));
+        expect(
+          requests.last.url.toString(),
+          '$_baseUrl/agent/approvals/APR-KOPI/decision',
+        );
+        expect(jsonDecode(requests.last.body), {'approved': true, 'note': ''});
+        expect(find.text('Tersimpan'), findsOneWidget);
+        expect(find.text('Simpan'), findsNothing);
+        expect(find.textContaining('sudah kucatat'), findsOneWidget);
+        expect(find.text('Rp 422.000'), findsNWidgets(2));
+        expect(find.text('Online · sisa 19 pertanyaan'), findsOneWidget);
+
+        final saved = TransactionRepository.instance
             .all(_ilyas)
-            .where((t) => t.id == 'trx-widget-1'),
-        isEmpty,
-      );
-
-      await tester.tap(find.text('Simpan'));
-      await tester.pumpAndSettle();
-
-      expect(requests, hasLength(2));
-      expect(
-        requests.last.url.toString(),
-        '$_baseUrl/api/approvals/APR-KOPI/decision',
-      );
-      expect(jsonDecode(requests.last.body), {
-        'user_email': _ilyas,
-        'approved': true,
-        'note': '',
-      });
-      expect(find.text('Tersimpan'), findsOneWidget);
-      expect(find.text('Simpan'), findsNothing);
-      expect(find.textContaining('sudah kucatat'), findsOneWidget);
-      expect(find.text('Rp 422.000'), findsNWidgets(2));
-      expect(find.text('Online · sisa 19 pertanyaan'), findsOneWidget);
-
-      final saved = TransactionRepository.instance
-          .all(_ilyas)
-          .where((t) => t.id == 'trx-widget-1')
-          .toList();
-      expect(saved, hasLength(1));
-      expect(saved.single.name, 'Beli kopi');
-      expect(saved.single.amount, 28000);
-      expect(saved.single.kategori, Kategori.sekunder);
-      expect(saved.single.note, 'Dicatat lewat Asisten FinFamily');
-    });
+            .where((t) => t.id == 'trx-widget-1')
+            .toList();
+        expect(saved, hasLength(1));
+        expect(saved.single.name, 'Beli kopi');
+        expect(saved.single.amount, 28000);
+        expect(saved.single.kategori, Kategori.sekunder);
+        expect(saved.single.note, 'Dicatat lewat Asisten FinFamily');
+      },
+    );
 
     testWidgets(
-        'ketikan simpan dan batal memakai endpoint keputusan tanpa memakan kuota',
-        (tester) async {
-      final requests = <http.Request>[];
-      final client = ChatAgentClient(
-        baseUrl: _baseUrl,
-        httpClient: MockClient((request) async {
+      'ketikan simpan dan batal memakai endpoint keputusan tanpa memakan kuota',
+      (tester) async {
+        final requests = <http.Request>[];
+        final client = _client((request) async {
           requests.add(request);
           final path = request.url.path;
-          if (path == '/api/agent/chat') {
+          if (path == '/api/v1/agent/chat') {
             final body = jsonDecode(request.body) as Map<String, dynamic>;
             if (body['message'] == 'catat beli boba 15 ribu') {
               return _json(
@@ -741,13 +724,12 @@ void main() {
               ),
             );
           }
-          if (path == '/api/approvals/APR-BOBA/decision') {
+          if (path == '/api/v1/agent/approvals/APR-BOBA/decision') {
             return _json(
               _decisionResponse(
                 approvalId: 'APR-BOBA',
                 approved: false,
-                answer:
-                    'Baik, draf "Beli boba" dibatalkan dan tidak dicatat.',
+                answer: 'Baik, draf "Beli boba" dibatalkan dan tidak dicatat.',
                 draft: _draft(
                   approvalId: 'APR-BOBA',
                   name: 'Beli boba',
@@ -779,109 +761,98 @@ void main() {
               },
             ),
           );
-        }),
-      );
+        });
 
-      await _pumpChat(tester, client);
+        await _pumpChat(tester, client);
 
-      await _send(tester, 'catat beli boba 15 ribu');
-      expect(find.text('Konfirmasi pencatatan'), findsOneWidget);
-      expect(find.text('Online · sisa 19 pertanyaan'), findsOneWidget);
+        await _send(tester, 'catat beli boba 15 ribu');
+        expect(find.text('Konfirmasi pencatatan'), findsOneWidget);
+        expect(find.text('Online · sisa 19 pertanyaan'), findsOneWidget);
 
-      await _send(tester, 'batal');
-      expect(find.text('Dibatalkan'), findsOneWidget);
-      expect(find.text('Tidak ada data yang diubah.'), findsOneWidget);
-      expect(
-        find.text('Baik, draf "Beli boba" dibatalkan dan tidak dicatat.'),
-        findsOneWidget,
-      );
-      expect(find.text('Konfirmasi pencatatan'), findsOneWidget);
-      expect(find.text('Batal'), findsNothing);
-      expect(find.text('Online · sisa 19 pertanyaan'), findsOneWidget);
-      expect(requests, hasLength(2));
-      expect(
-        requests.last.url.toString(),
-        '$_baseUrl/api/approvals/APR-BOBA/decision',
-      );
-      expect(jsonDecode(requests.last.body), {
-        'user_email': _ilyas,
-        'approved': false,
-        'note': '',
-      });
+        await _send(tester, 'batal');
+        expect(find.text('Dibatalkan'), findsOneWidget);
+        expect(find.text('Tidak ada data yang diubah.'), findsOneWidget);
+        expect(
+          find.text('Baik, draf "Beli boba" dibatalkan dan tidak dicatat.'),
+          findsOneWidget,
+        );
+        expect(find.text('Konfirmasi pencatatan'), findsOneWidget);
+        expect(find.text('Batal'), findsNothing);
+        expect(find.text('Online · sisa 19 pertanyaan'), findsOneWidget);
+        expect(requests, hasLength(2));
+        expect(
+          requests.last.url.toString(),
+          '$_baseUrl/agent/approvals/APR-BOBA/decision',
+        );
+        expect(jsonDecode(requests.last.body), {'approved': false, 'note': ''});
 
-      await _send(tester, 'catat beli kopi 28 ribu');
-      expect(find.text('Konfirmasi pencatatan'), findsNWidgets(2));
-      expect(find.text('Simpan'), findsOneWidget);
-      expect(find.text('Online · sisa 18 pertanyaan'), findsOneWidget);
-      expect(requests, hasLength(3));
-      expect(jsonDecode(requests.last.body), {
-        'user_email': _ilyas,
-        'message': 'catat beli kopi 28 ribu',
-        'thread_id': 'THR-3',
-      });
+        await _send(tester, 'catat beli kopi 28 ribu');
+        expect(find.text('Konfirmasi pencatatan'), findsNWidgets(2));
+        expect(find.text('Simpan'), findsOneWidget);
+        expect(find.text('Online · sisa 18 pertanyaan'), findsOneWidget);
+        expect(requests, hasLength(3));
+        expect(jsonDecode(requests.last.body), {
+          'message': 'catat beli kopi 28 ribu',
+          'thread_id': 'THR-3',
+        });
 
-      await _send(tester, 'simpan');
-      expect(find.text('Tersimpan'), findsOneWidget);
-      expect(find.text('Simpan'), findsNothing);
-      expect(find.textContaining('sudah kucatat'), findsOneWidget);
-      expect(find.text('Online · sisa 18 pertanyaan'), findsOneWidget);
-      expect(requests, hasLength(4));
-      expect(
-        requests.last.url.toString(),
-        '$_baseUrl/api/approvals/APR-KOPI/decision',
-      );
-      expect(jsonDecode(requests.last.body), {
-        'user_email': _ilyas,
-        'approved': true,
-        'note': '',
-      });
-      final saved = TransactionRepository.instance
-          .all(_ilyas)
-          .where((t) => t.id == 'trx-typed-1')
-          .toList();
-      expect(saved, hasLength(1));
-      expect(saved.single.name, 'Beli kopi');
-    });
+        await _send(tester, 'simpan');
+        expect(find.text('Tersimpan'), findsOneWidget);
+        expect(find.text('Simpan'), findsNothing);
+        expect(find.textContaining('sudah kucatat'), findsOneWidget);
+        expect(find.text('Online · sisa 18 pertanyaan'), findsOneWidget);
+        expect(requests, hasLength(4));
+        expect(
+          requests.last.url.toString(),
+          '$_baseUrl/agent/approvals/APR-KOPI/decision',
+        );
+        expect(jsonDecode(requests.last.body), {'approved': true, 'note': ''});
+        final saved = TransactionRepository.instance
+            .all(_ilyas)
+            .where((t) => t.id == 'trx-typed-1')
+            .toList();
+        expect(saved, hasLength(1));
+        expect(saved.single.name, 'Beli kopi');
+      },
+    );
 
-    testWidgets('draf baru membatalkan draf lama di layanan agen',
-        (tester) async {
+    testWidgets('draf baru membatalkan draf lama di layanan agen', (
+      tester,
+    ) async {
       final requests = <http.Request>[];
-      final client = ChatAgentClient(
-        baseUrl: _baseUrl,
-        httpClient: MockClient((request) async {
-          requests.add(request);
-          if (request.url.path == '/api/agent/chat') {
-            final body = jsonDecode(request.body) as Map<String, dynamic>;
-            final isKopi = body['message'] == 'catat beli kopi 28 ribu';
-            return _json(
-              _chatResponse(
-                threadId: 'THR-4',
-                status: 'waiting_approval',
-                answer: isKopi
-                    ? "Aku siap mencatat pengeluaran 'Beli kopi' Rp28.000 (Sekunder). Periksa drafnya, lalu tekan Simpan atau Batal ya."
-                    : "Aku siap mencatat pengeluaran 'Beli boba' Rp15.000 (Sekunder). Periksa drafnya, lalu tekan Simpan atau Batal ya.",
-                draft: isKopi
-                    ? _draft()
-                    : _draft(
-                        approvalId: 'APR-BOBA',
-                        name: 'Beli boba',
-                        amount: 15000,
-                      ),
-                remaining: isKopi ? 19 : 18,
-                used: isKopi ? 1 : 2,
-              ),
-            );
-          }
+      final client = _client((request) async {
+        requests.add(request);
+        if (request.url.path == '/api/v1/agent/chat') {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          final isKopi = body['message'] == 'catat beli kopi 28 ribu';
           return _json(
-            _decisionResponse(
-              approvalId: 'APR-KOPI',
-              approved: false,
-              answer: 'Baik, draf "Beli kopi" dibatalkan dan tidak dicatat.',
-              draft: _draft(status: 'cancelled'),
+            _chatResponse(
+              threadId: 'THR-4',
+              status: 'waiting_approval',
+              answer: isKopi
+                  ? "Aku siap mencatat pengeluaran 'Beli kopi' Rp28.000 (Sekunder). Periksa drafnya, lalu tekan Simpan atau Batal ya."
+                  : "Aku siap mencatat pengeluaran 'Beli boba' Rp15.000 (Sekunder). Periksa drafnya, lalu tekan Simpan atau Batal ya.",
+              draft: isKopi
+                  ? _draft()
+                  : _draft(
+                      approvalId: 'APR-BOBA',
+                      name: 'Beli boba',
+                      amount: 15000,
+                    ),
+              remaining: isKopi ? 19 : 18,
+              used: isKopi ? 1 : 2,
             ),
           );
-        }),
-      );
+        }
+        return _json(
+          _decisionResponse(
+            approvalId: 'APR-KOPI',
+            approved: false,
+            answer: 'Baik, draf "Beli kopi" dibatalkan dan tidak dicatat.',
+            draft: _draft(status: 'cancelled'),
+          ),
+        );
+      });
 
       await _pumpChat(tester, client);
       await _send(tester, 'catat beli kopi 28 ribu');
@@ -896,20 +867,15 @@ void main() {
       expect(requests, hasLength(3));
       expect(
         requests.last.url.toString(),
-        '$_baseUrl/api/approvals/APR-KOPI/decision',
+        '$_baseUrl/agent/approvals/APR-KOPI/decision',
       );
-      expect(jsonDecode(requests.last.body), {
-        'user_email': _ilyas,
-        'approved': false,
-        'note': '',
-      });
+      expect(jsonDecode(requests.last.body), {'approved': false, 'note': ''});
     });
 
-    testWidgets('kuota habis dari layanan menampilkan banner dan menutup kolom ketik',
-        (tester) async {
-      final client = ChatAgentClient(
-        baseUrl: _baseUrl,
-        httpClient: MockClient((request) async {
+    testWidgets(
+      'kuota habis dari layanan menampilkan banner dan menutup kolom ketik',
+      (tester) async {
+        final client = _client((request) async {
           return _json(
             _chatResponse(
               threadId: 'THR-Q',
@@ -922,35 +888,34 @@ void main() {
               limit: 20,
             ),
           );
-        }),
-      );
+        });
 
-      await _pumpChat(tester, client);
-      await tester.tap(find.text('Sisa uang belanja?'));
-      await tester.pumpAndSettle();
+        await _pumpChat(tester, client);
+        await tester.tap(find.text('Sisa uang belanja?'));
+        await tester.pumpAndSettle();
 
-      expect(
-        find.text(
-          'Kuota pertanyaan harianmu sudah habis (20 pertanyaan/hari). '
-          'Coba lagi besok ya.',
-        ),
-        findsOneWidget,
-      );
-      expect(find.text('Batas pertanyaan hari ini habis'), findsWidgets);
-      expect(
-        find.text('Kamu sudah bertanya 20 kali. Kembali lagi besok ya.'),
-        findsOneWidget,
-      );
-      expect(find.byType(TextField), findsNothing);
-      expect(find.byTooltip('Kirim'), findsNothing);
-    });
+        expect(
+          find.text(
+            'Kuota pertanyaan harianmu sudah habis (20 pertanyaan/hari). '
+            'Coba lagi besok ya.',
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Batas pertanyaan hari ini habis'), findsWidgets);
+        expect(
+          find.text('Kamu sudah bertanya 20 kali. Kembali lagi besok ya.'),
+          findsOneWidget,
+        );
+        expect(find.byType(TextField), findsNothing);
+        expect(find.byTooltip('Kirim'), findsNothing);
+      },
+    );
 
-    testWidgets('layanan tidak bisa dihubungi menampilkan pesan ramah dan kuota kembali',
-        (tester) async {
-      var calls = 0;
-      final client = ChatAgentClient(
-        baseUrl: _baseUrl,
-        httpClient: MockClient((request) async {
+    testWidgets(
+      'layanan tidak bisa dihubungi menampilkan pesan ramah dan kuota kembali',
+      (tester) async {
+        var calls = 0;
+        final client = _client((request) async {
           calls += 1;
           if (calls == 1) {
             throw http.ClientException('Connection refused');
@@ -961,48 +926,46 @@ void main() {
               answer: 'Halo! Ada yang bisa kubantu soal keuangan keluargamu?',
             ),
           );
-        }),
-      );
+        });
+
+        await _pumpChat(tester, client);
+        await tester.tap(find.text('Sisa uang belanja?'));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text(
+            'Tidak dapat terhubung ke server FinFamily. '
+            'Pastikan backend berjalan dan alamat API benar.',
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Online · sisa 20 pertanyaan'), findsOneWidget);
+        expect(find.byType(TextField), findsOneWidget);
+
+        await _send(tester, 'halo');
+        expect(
+          find.text('Halo! Ada yang bisa kubantu soal keuangan keluargamu?'),
+          findsOneWidget,
+        );
+        expect(find.text('Online · sisa 19 pertanyaan'), findsOneWidget);
+      },
+    );
+
+    testWidgets('asisten belum aktif menampilkan pesan dari server', (
+      tester,
+    ) async {
+      final client = _client((request) async {
+        return _json({
+          'message': 'Asisten belum dikonfigurasi di server.',
+        }, status: 503);
+      });
 
       await _pumpChat(tester, client);
       await tester.tap(find.text('Sisa uang belanja?'));
       await tester.pumpAndSettle();
 
       expect(
-        find.text(
-          'Tidak dapat terhubung ke layanan Asisten FinFamily. '
-          'Pastikan layanan asisten sudah berjalan, lalu coba lagi ya.',
-        ),
-        findsOneWidget,
-      );
-      expect(find.text('Online · sisa 20 pertanyaan'), findsOneWidget);
-      expect(find.byType(TextField), findsOneWidget);
-
-      await _send(tester, 'halo');
-      expect(
-        find.text('Halo! Ada yang bisa kubantu soal keuangan keluargamu?'),
-        findsOneWidget,
-      );
-      expect(find.text('Online · sisa 19 pertanyaan'), findsOneWidget);
-    });
-
-    testWidgets('akun yang belum terdaftar di layanan agen mendapat pesan jelas',
-        (tester) async {
-      final client = ChatAgentClient(
-        baseUrl: _baseUrl,
-        httpClient: MockClient((request) async {
-          return _json({
-            'detail': "Pengguna 'ilyas@example.com' tidak ditemukan.",
-          }, status: 404);
-        }),
-      );
-
-      await _pumpChat(tester, client);
-      await tester.tap(find.text('Sisa uang belanja?'));
-      await tester.pumpAndSettle();
-
-      expect(
-        find.text('Maaf, akun ini belum terdaftar di layanan Asisten FinFamily.'),
+        find.textContaining('Asisten belum dikonfigurasi di server.'),
         findsOneWidget,
       );
       expect(find.text('Online · sisa 20 pertanyaan'), findsOneWidget);
@@ -1010,13 +973,10 @@ void main() {
 
     testWidgets('percakapan baru mereset thread_id', (tester) async {
       final bodies = <Map<String, dynamic>>[];
-      final client = ChatAgentClient(
-        baseUrl: _baseUrl,
-        httpClient: MockClient((request) async {
-          bodies.add(jsonDecode(request.body) as Map<String, dynamic>);
-          return _json(_chatResponse(threadId: 'THR-5'));
-        }),
-      );
+      final client = _client((request) async {
+        bodies.add(jsonDecode(request.body) as Map<String, dynamic>);
+        return _json(_chatResponse(threadId: 'THR-5'));
+      });
 
       await _pumpChat(tester, client);
       await tester.tap(find.text('Sisa uang belanja?'));

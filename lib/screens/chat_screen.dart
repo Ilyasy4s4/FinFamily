@@ -23,7 +23,7 @@ import '../widgets/app_background.dart';
 ///   menjadi draf dengan tombol "Simpan" / "Batal",
 /// - kuota tanya dibatasi per hari (bawaan 20 pertanyaan) sesuai FAQ.
 ///
-/// Backend bawaan adalah layanan agen mandiri (`finfamily-agent`) lewat
+/// Backend bawaan adalah asisten AI lewat NestJS (`/agent/*`) memakai
 /// [ChatAgentClient]. Pada mode fixture (test) atau bila [backend] diisi,
 /// layar memakai backend tersebut (mis. `LocalChatBackend`).
 class ChatScreen extends StatefulWidget {
@@ -267,9 +267,6 @@ class _ChatScreenState extends State<ChatScreen> {
 
   String _chatErrorText(ApiException e) {
     if (e.statusCode == null) return e.message;
-    if (e.statusCode == 404) {
-      return 'Maaf, akun ini belum terdaftar di layanan Asisten FinFamily.';
-    }
     return 'Maaf, asisten belum bisa memproses permintaanmu: ${e.message}';
   }
 

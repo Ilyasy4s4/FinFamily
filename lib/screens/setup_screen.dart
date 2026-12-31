@@ -392,7 +392,7 @@ class _SetupScreenState extends State<SetupScreen> {
                             ),
                             const SizedBox(height: 6),
                             const Text(
-                              'Contoh: makan, listrik dan air, biaya sekolah, sewa rumah.',
+                              'Perkiraan saja. Contoh: makan, transportasi, biaya sekolah, sewa rumah.',
                               style: TextStyle(
                                 fontSize: 12.5,
                                 height: 1.45,
@@ -408,14 +408,14 @@ class _SetupScreenState extends State<SetupScreen> {
                             ),
                             const SizedBox(height: 16),
                             _moneyField(
-                              label: 'Tagihan rutin lain per bulan',
+                              label: 'Tagihan rutin per bulan',
                               controller: _tagihan,
                               validator: _validateOptional,
                               action: TextInputAction.done,
                             ),
                             const SizedBox(height: 6),
                             const Text(
-                              'Contoh: internet, pulsa, atau langganan. Jangan isi ulang yang sudah masuk kebutuhan pokok.',
+                              'Perkiraan saja. Contoh: listrik, air, internet, pulsa, atau langganan.',
                               style: TextStyle(
                                 fontSize: 12.5,
                                 height: 1.45,
@@ -667,7 +667,7 @@ class _SetupScreenState extends State<SetupScreen> {
           Text(
             negative
                 ? '${formatNumber(setup.gaji)} − ${formatNumber(setup.kebutuhan)} − ${formatNumber(setup.cicilan)} − ${formatNumber(setup.tagihanLain)}.'
-                : '${formatNumber(setup.gaji)} − ${formatNumber(setup.kebutuhan)} − ${formatNumber(setup.cicilan)} − ${formatNumber(setup.tagihanLain)}. Ini batas awal pengeluaran Sekunder + Tersier. Alokasi Plan akan mengurangi batas ini.',
+                : '${formatNumber(setup.gaji)} − ${formatNumber(setup.kebutuhan)} − ${formatNumber(setup.cicilan)} − ${formatNumber(setup.tagihanLain)}. Ini jatah bebas belanja. Kebutuhan, cicilan, dan tagihan punya jatah sendiri yang terisi saat kamu mencatat transaksi.',
             style: TextStyle(
               fontSize: 13.5,
               height: 1.5,
@@ -699,7 +699,7 @@ class _SetupScreenState extends State<SetupScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text(
-            'Pembagian sisa uang',
+            'Panduan pembagian bebas belanja',
             style: TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w700,

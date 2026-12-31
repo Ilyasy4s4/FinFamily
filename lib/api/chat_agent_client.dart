@@ -1,9 +1,3 @@
-import 'dart:async';
-import 'dart:convert';
-
-import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
-
 import '../data/income_repository.dart';
 import '../data/session.dart';
 import '../data/transaction_repository.dart';
@@ -21,42 +15,20 @@ final RegExp _rupiahNoSpace = RegExp(r'Rp(?=\d)');
 String normalizeRupiahText(String text) =>
     text.replaceAll(_rupiahNoSpace, 'Rp ');
 
-/// Klien HTTP untuk layanan agen mandiri FinFamily (`finfamily-agent`).
+/// Klien asisten AI lewat backend NestJS (memakai [ApiClient] dan JWT).
 ///
 /// Endpoint yang dipakai:
-/// - `POST /api/agent/chat` untuk bertanya / meminta mencatat transaksi,
-/// - `POST /api/approvals/{id}/decision` untuk tombol/ketikan Simpan & Batal.
+/// - `POST /agent/chat` untuk bertanya / meminta mencatat transaksi,
+/// - `POST /agent/approvals/{id}/decision` untuk tombol/ketikan Simpan & Batal.
 ///
-/// Setelah draf disimpan, record dari layanan agen dimasukkan ke repository
-/// lokal (Beranda/Riwayat) tanpa mengirim ulang ke backend NestJS.
+/// Identitas pengguna ditentukan server dari token, bukan dari `userEmail`.
+/// Record yang disimpan sudah ada di database; di sini hanya dimasukkan ke
+/// cache lokal supaya Beranda/Riwayat langsung berubah.
 class ChatAgentClient implements ChatBackend {
-  ChatAgentClient({
-    http.Client? httpClient,
-    String? baseUrl,
-    this.timeout = const Duration(seconds: 45),
-  }) : _http = httpClient ?? http.Client(),
-       baseUrl = _normalizeBaseUrl(baseUrl ?? defaultBaseUrl());
+  ChatAgentClient({this.timeout = const Duration(seconds: 70)});
 
-  final http.Client _http;
-  final String baseUrl;
+  /// Sedikit lebih lama daripada batas tunggu NestJS ke agen (60 detik).
   final Duration timeout;
-
-  /// Alamat layanan agen. Atur lewat `--dart-define=AGENT_API_BASE_URL=...`;
-  /// bawaan: emulator Android `http://10.0.2.2:8000`, lainnya
-  /// `http://localhost:8000`.
-  static String defaultBaseUrl() {
-    const fromEnv = String.fromEnvironment('AGENT_API_BASE_URL');
-    if (fromEnv.trim().isNotEmpty) {
-      return _normalizeBaseUrl(fromEnv.trim());
-    }
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-      return 'http://10.0.2.2:8000';
-    }
-    return 'http://localhost:8000';
-  }
-
-  static String _normalizeBaseUrl(String value) =>
-      value.replaceAll(RegExp(r'/+$'), '');
 
   @override
   Duration get thinkingDelay => Duration.zero;
@@ -67,8 +39,7 @@ class ChatAgentClient implements ChatBackend {
     required String message,
     String? threadId,
   }) async {
-    final json = await _postJson('/api/agent/chat', {
-      'user_email': userEmail,
+    final json = await _postJson('/agent/chat', {
       'message': message,
       if (threadId != null && threadId.isNotEmpty) 'thread_id': threadId,
     });
@@ -105,8 +76,8 @@ class ChatAgentClient implements ChatBackend {
       );
     }
     final json = await _postJson(
-      '/api/approvals/${Uri.encodeComponent(approvalId)}/decision',
-      {'user_email': userEmail, 'approved': approved, 'note': ''},
+      '/agent/approvals/${Uri.encodeComponent(approvalId)}/decision',
+      {'approved': approved, 'note': ''},
     );
     final approvedOut = asString(json['status']) == 'approved';
     final record = json['record'];
@@ -130,72 +101,14 @@ class ChatAgentClient implements ChatBackend {
     String path,
     Map<String, dynamic> body,
   ) async {
-    final uri = Uri.parse('$baseUrl$path');
-    http.Response response;
-    try {
-      response = await _http
-          .post(
-            uri,
-            headers: const {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-            },
-            body: jsonEncode(body),
-          )
-          .timeout(timeout);
-    } on TimeoutException {
-      throw const ApiException(
-        'Asisten FinFamily terlalu lama merespons. Coba lagi beberapa saat lagi ya.',
-      );
-    } catch (_) {
-      throw const ApiException(
-        'Tidak dapat terhubung ke layanan Asisten FinFamily. Pastikan layanan asisten sudah berjalan, lalu coba lagi ya.',
-      );
-    }
-
-    final decoded = _decodeBody(response.body);
-    final status = response.statusCode;
-    if (status >= 200 && status < 300) {
-      if (decoded is Map) return Map<String, dynamic>.from(decoded);
-      throw const ApiException('Respons layanan Asisten FinFamily tidak valid.');
-    }
-    throw ApiException(_errorMessage(decoded, status), statusCode: status);
-  }
-
-  static dynamic _decodeBody(String body) {
-    if (body.trim().isEmpty) return null;
-    try {
-      return jsonDecode(body);
-    } catch (_) {
-      return body;
-    }
-  }
-
-  static String _errorMessage(dynamic decoded, int statusCode) {
-    if (decoded is Map) {
-      final detail = decoded['detail'];
-      if (detail is Map) {
-        final message = asString(detail['message']).trim();
-        if (message.isNotEmpty) return message;
-        final code = asString(detail['code']).trim();
-        if (code.isNotEmpty) return code;
-      }
-      if (detail is String && detail.trim().isNotEmpty) return detail.trim();
-      if (detail is List && detail.isNotEmpty) {
-        final first = detail.first;
-        if (first is Map && asString(first['msg']).trim().isNotEmpty) {
-          return asString(first['msg']).trim();
-        }
-      }
-      final message = asString(decoded['message']).trim();
-      if (message.isNotEmpty) return message;
-    }
-    if (decoded is String &&
-        decoded.trim().isNotEmpty &&
-        !decoded.trimLeft().startsWith('<')) {
-      return decoded.trim();
-    }
-    return 'Terjadi kesalahan pada layanan asisten (HTTP $statusCode).';
+    final data = await ApiClient.instance.request(
+      'POST',
+      path,
+      body: body,
+      timeout: timeout,
+    );
+    if (data is Map) return Map<String, dynamic>.from(data);
+    throw const ApiException('Respons layanan Asisten FinFamily tidak valid.');
   }
 
   // ---------------------------------------------------------------------------
@@ -322,6 +235,10 @@ class ChatAgentClient implements ChatBackend {
         name: asString(record['name']).trim(),
         amount: asInt(record['amount']),
         kategori: _parseKategori(record['kategori']),
+        pos: suggestPos(
+          asString(record['name']),
+          _parseKategori(record['kategori']),
+        ),
         date: date,
         note: 'Dicatat lewat Asisten FinFamily',
         authorEmail: memberEmail.isNotEmpty ? memberEmail : Session.email,

@@ -207,6 +207,7 @@ abstract final class AppSync {
       'name': t.name,
       'amount': t.amount,
       'kategori': t.kategori.name,
+      'pos': t.pos.name,
       'date': formatDateOnly(t.date),
       'note': t.note,
     });
@@ -232,6 +233,7 @@ abstract final class AppSync {
           name: item.name,
           amount: item.price,
           kategori: item.kategori,
+          pos: suggestPos(item.name, item.kategori),
           date: today,
           note: 'Dari scan struk',
           authorEmail: Session.email,

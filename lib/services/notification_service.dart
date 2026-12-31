@@ -78,7 +78,7 @@ class NotificationService {
             id: 'budget-$key-100',
             title: 'Batas belanja sudah terlampaui',
             message:
-                'Pengeluaran Sekunder + Tersier ${formatRupiah(summary.used)} '
+                'Pemakaian bebas belanja ${formatRupiah(summary.used)} '
                 'melewati batas ${formatRupiah(summary.limit)}. '
                 'Tahan belanja non-primer sampai akhir bulan.',
             level: AppNotificationLevel.danger,

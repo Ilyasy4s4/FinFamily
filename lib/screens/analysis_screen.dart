@@ -7,6 +7,7 @@ import '../data/plan_repository.dart';
 import '../data/transaction_repository.dart';
 import '../models/transaction.dart';
 import '../models/usage_status.dart';
+import '../widgets/pos_card.dart';
 import '../services/budget_service.dart';
 import '../theme/app_colors.dart';
 import '../theme/status_style.dart';
@@ -54,8 +55,10 @@ class AnalysisScreen extends StatelessWidget {
     final tersier = repo.totalInMonth(email, Kategori.tersier, month);
     final total = primer + sekunder + tersier;
     final limit = BudgetService.of(email, month).limit;
-    final kebutuhan = finance?.setup.kebutuhan ?? 0;
-    final summary = UsageSummary(used: sekunder + tersier, limit: limit);
+    final summary = UsageSummary(
+      used: repo.usedLimitInMonth(email, month),
+      limit: limit,
+    );
     final shares = sharesInTenths([primer, sekunder, tersier]);
     final byAuthor = repo.byAuthorInMonth(email, month);
 
@@ -99,9 +102,15 @@ class AnalysisScreen extends StatelessWidget {
                     _buildLimitCard(summary),
                     const SizedBox(height: 14),
                     _StatusLegend(current: summary.status),
-                    if (kebutuhan > 0) ...[
-                      const SizedBox(height: 14),
-                      _buildPrimerCard(primer, kebutuhan),
+                    const SizedBox(height: 14),
+                    PosCard(space: email, month: month),
+                    if (finance != null && limit > 0) ...[
+                      const SizedBox(height: 10),
+                      Text(
+                        'Panduan bebas belanja: Sekunder ${formatRupiah(sekunder)} dari ${formatRupiah((limit * finance.sekunderPercent / 100).round())}, '
+                        'Tersier ${formatRupiah(tersier)} dari ${formatRupiah(limit - (limit * finance.sekunderPercent / 100).round())}.',
+                        style: const TextStyle(fontSize: 13, height: 1.5, color: AppColors.body),
+                      ),
                     ],
                     if (byAuthor.length > 1) ...[
                       const SizedBox(height: 14),
@@ -198,7 +207,7 @@ class AnalysisScreen extends StatelessWidget {
         'Pengeluaran sudah mencapai $percent% batas. Kurangi pengeluaran Sekunder atau Tersier agar tidak melewati batas.',
       UsageStatus.merah =>
         'Pengeluaran sudah mencapai $percent% batas dan hampir habis. Tahan dulu belanja Sekunder dan Tersier.',
-      UsageStatus.melebihi => 'Pengeluaran Sekunder dan Tersier sudah mencapai batas. Mohon lebih berhati-hati.',
+      UsageStatus.melebihi => 'Bebas belanja sudah mencapai batas. Mohon lebih berhati-hati.',
     };
   }
 
@@ -216,7 +225,7 @@ class AnalysisScreen extends StatelessWidget {
             children: [
               const Expanded(
                 child: Text(
-                  'Batas Sekunder + Tersier',
+                  'Batas bebas belanja',
                   style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w700,
@@ -368,54 +377,6 @@ class AnalysisScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildPrimerCard(int primer, int kebutuhan) {
-    final ratio = primer / kebutuhan;
-    return _card(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Expanded(
-                child: Text(
-                  'Kebutuhan Primer',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.ink,
-                  ),
-                ),
-              ),
-              Text(
-                '${(ratio * 100).round()}%',
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.ink,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(10),
-            child: LinearProgressIndicator(
-              value: ratio.clamp(0.0, 1.0),
-              minHeight: 10,
-              backgroundColor: AppColors.softFill,
-              valueColor: const AlwaysStoppedAnimation<Color>(_primerColor),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            '${formatRupiah(primer)} dari ${formatRupiah(kebutuhan)}',
-            style: const TextStyle(fontSize: 13.5, color: AppColors.body),
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _buildPlanLink() {
     return InkWell(
       onTap: () => onNavigate(3),
@@ -516,8 +477,8 @@ class _OverLimitBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final over = summary.used - summary.limit;
     final detail = over > 0
-        ? 'Sekunder + Tersier sudah melewati batas ${formatRupiah(over)}. Mohon lebih berhati-hati sampai akhir bulan.'
-        : 'Sekunder + Tersier sudah mencapai batas. Mohon lebih berhati-hati sampai akhir bulan.';
+        ? 'Bebas belanja sudah melewati batas ${formatRupiah(over)}. Mohon lebih berhati-hati sampai akhir bulan.'
+        : 'Bebas belanja sudah mencapai batas. Mohon lebih berhati-hati sampai akhir bulan.';
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(

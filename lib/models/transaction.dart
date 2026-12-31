@@ -8,6 +8,39 @@ extension KategoriX on Kategori {
       };
 }
 
+/// Dari jatah mana pengeluaran diambil. Jatah kebutuhan, tagihan, dan cicilan
+/// berasal dari Pengaturan Awal; hanya kelebihannya yang memotong bebas belanja.
+enum PosAnggaran { kebutuhan, tagihan, cicilan, bebas }
+
+extension PosAnggaranX on PosAnggaran {
+  String get label => switch (this) {
+        PosAnggaran.kebutuhan => 'Kebutuhan',
+        PosAnggaran.tagihan => 'Tagihan',
+        PosAnggaran.cicilan => 'Cicilan',
+        PosAnggaran.bebas => 'Bebas belanja',
+      };
+}
+
+/// Pos untuk transaksi tanpa pos: Primer = kebutuhan, lainnya = bebas.
+PosAnggaran posFromKategori(Kategori kategori) => kategori == Kategori.primer
+    ? PosAnggaran.kebutuhan
+    : PosAnggaran.bebas;
+
+/// Usulan pos dari nama barang (aturan sama dengan backend).
+PosAnggaran suggestPos(String name, Kategori kategori) {
+  final words = name.toLowerCase().split(RegExp(r'[^a-z]+')).toSet();
+  if (words.any(const {'cicilan', 'angsuran'}.contains)) {
+    return PosAnggaran.cicilan;
+  }
+  if (words.any(const {
+    'tagihan', 'listrik', 'pln', 'pdam', 'internet', 'wifi', 'indihome',
+    'pulsa', 'token', 'langganan',
+  }.contains)) {
+    return PosAnggaran.tagihan;
+  }
+  return posFromKategori(kategori);
+}
+
 class Transaction {
   const Transaction({
     required this.id,
@@ -18,7 +51,12 @@ class Transaction {
     this.note = '',
     this.authorEmail = '',
     this.isPersonal = false,
-  });
+    PosAnggaran? pos,
+  }) : _pos = pos;
+
+  final PosAnggaran? _pos;
+
+  PosAnggaran get pos => _pos ?? posFromKategori(kategori);
 
   final String id;
   final String name;
@@ -52,6 +90,7 @@ class Transaction {
       note: (json['note'] ?? '').toString(),
       authorEmail: (json['authorEmail'] ?? '').toString(),
       isPersonal: json['isPersonal'] == true,
+      pos: PosAnggaran.values.asNameMap()[json['pos']],
     );
   }
 }

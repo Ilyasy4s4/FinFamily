@@ -142,6 +142,7 @@ class LocalChatBackend implements ChatBackend {
         name: draft.name,
         amount: draft.amount,
         kategori: draft.kategori,
+        pos: suggestPos(draft.name, draft.kategori),
         date: today,
         note: 'Dicatat lewat Asisten FinFamily',
         authorEmail: Session.email,

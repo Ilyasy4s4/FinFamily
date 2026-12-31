@@ -11,6 +11,7 @@ import '../data/transaction_repository.dart';
 import '../models/app_notification.dart';
 import '../models/plan.dart';
 import '../models/usage_status.dart';
+import '../widgets/pos_card.dart';
 import '../services/budget_service.dart';
 import '../services/financial_classifier.dart';
 import '../services/notification_service.dart';
@@ -256,6 +257,8 @@ class HomeScreen extends StatelessWidget {
                         now: now,
                       ),
                     ),
+                    const SizedBox(height: 12),
+                    PosCard(space: space, month: now),
                     if (finance == null) ...[
                       const SizedBox(height: 12),
                       _buildSetupCta(context),

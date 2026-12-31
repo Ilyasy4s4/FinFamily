@@ -216,6 +216,7 @@ class ApiClient {
     Object? body,
     bool auth = true,
     bool sessionGuard = true,
+    Duration timeout = const Duration(seconds: 25),
   }) async {
     final uri = _uri(path, query);
     final headers = _headers(auth: auth);
@@ -230,7 +231,7 @@ class ApiClient {
         'DELETE' => _http.delete(uri, headers: headers, body: encoded),
         _ => Future.error(ArgumentError('Method tidak didukung: $method')),
       };
-    });
+    }, timeout: timeout);
     return _handleResponse(response, auth: auth, sessionGuard: sessionGuard);
   }
 

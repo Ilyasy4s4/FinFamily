@@ -107,7 +107,6 @@ void main() {
       expect(find.text('Rp 1.050.000 terpakai'), findsOneWidget);
       expect(find.text('Batas Rp 1.500.000'), findsOneWidget);
       expect(find.text('Rp 2.400.000 dari Rp 4.000.000'), findsOneWidget);
-      expect(find.text('60%'), findsOneWidget);
     });
 
     testWidgets('ANL_007: Sekunder + Tersier Rp1.350.000 = 90% bertanda merah, lalu ikut berubah',

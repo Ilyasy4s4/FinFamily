@@ -53,7 +53,7 @@ void main() {
     expect(find.text('Gaji per bulan'), findsOneWidget);
     expect(find.text('Kebutuhan pokok per bulan'), findsOneWidget);
     expect(find.text('Cicilan per bulan'), findsOneWidget);
-    expect(find.text('Tagihan rutin lain per bulan'), findsOneWidget);
+    expect(find.text('Tagihan rutin per bulan'), findsOneWidget);
     expect(find.textContaining('Undang'), findsNothing);
     expect(find.textContaining('keluarga baru'), findsNothing);
   });
